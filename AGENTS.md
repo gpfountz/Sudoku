@@ -26,6 +26,9 @@
 - Preserve the user's GitHub noreply identity in all public commits.
 - Work on `main` unless the user requests a branch. Push when appropriate, then verify the
   exact commit's GitHub CI. Administrator bypass permits direct pushes; CI must still be checked.
+- Claude Code: commit and push only when the user explicitly asks for that action, and do
+  not offer a commit or push as the next step. When the user does ask for a push, verify
+  the exact commit's GitHub CI as above.
 - Repository secret-scanning alerts and Dependabot alerts are enabled. Keep repository push
   protection disabled unless the user explicitly changes that preference.
 - Publish source only. A built-app release requires separate user authorization and resolution
