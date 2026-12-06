@@ -10,7 +10,12 @@ metadata for all 25 resolved third-party distributions and upstream release tags
 
 | Dependency | Previous | Selected | Review |
 | --- | --- | --- | --- |
-| pyobjc-core, pyobjc-framework-Cocoa, pyobjc-framework-Quartz, pyobjc-framework-Vision (and transitive pyobjc-framework-CoreML) | 13.0 | 13.1 | Fixes a reference leak in the `CGEventTap` callback and a memory leak during Swift-object support initialization, updates bindings for the macOS 27.3 SDK, and excludes `.dSYM` debug files from binary wheels. It adds a deprecation warning when `objc.loadBundle` is called without `scanClasses`; Sudoku does not call `objc.loadBundle`, and importing every PyObjC module the app uses with `-W error::DeprecationWarning` succeeds. Requires Python 3.11 or later; `universal2` wheels exist for CPython 3.13 and 3.14. [Changelog](https://github.com/ronaldoussoren/pyobjc/blob/v13.1/docs/changelog.rst), [metadata](https://pypi.org/pypi/pyobjc-core/13.1/json). |
+| pyobjc-core, pyobjc-framework-Cocoa, pyobjc-framework-Quartz, pyobjc-framework-Vision, pyobjc-framework-CoreML | 13.0 | 13.1 | Fixes a reference leak in the `CGEventTap` callback and a memory leak during Swift-object support initialization, updates bindings for the macOS 27.3 SDK, and excludes `.dSYM` debug files from binary wheels. It adds a deprecation warning when `objc.loadBundle` is called without `scanClasses`; Sudoku does not call `objc.loadBundle`, and importing every PyObjC module the app uses with `-W error::DeprecationWarning` succeeds. Requires Python 3.11 or later; `universal2` wheels exist for CPython 3.13 and 3.14. [Changelog](https://github.com/ronaldoussoren/pyobjc/blob/v13.1/docs/changelog.rst), [metadata](https://pypi.org/pypi/pyobjc-core/13.1/json). |
+
+`pyobjc-framework-CoreML` was previously installed only through Vision's `>=13.1` requirement,
+while the inventory and license check require one exact version. It is now pinned alongside the
+other PyObjC packages, so a later PyObjC patch release cannot fail the license check on a fresh
+install before it is reviewed.
 
 Unpinned transitive packaging (via pytest) resolves to 26.4 instead of 26.3 without a manifest
 change. That release drops Python 3.9 support and adds marker, specifier, and range APIs.
@@ -82,5 +87,5 @@ project editable without build isolation, using the pinned build dependencies.
 The full native desktop UI suite (`tests/test_native_layout.py`, `tests/test_import_ui.py`,
 `tests/test_statistics_ui.py`) was not run, because it takes window focus. Intel and Python
 3.13 checks establish resolution and artifact metadata, not execution on those targets. No
-standalone app was built, installed, deployed, or published. Hosted CI is pending until these
-changes are pushed.
+standalone app was built, installed, deployed, or published. Hosted CI results are recorded on
+[pull request #1](https://github.com/gpfountz/Sudoku/pull/1).

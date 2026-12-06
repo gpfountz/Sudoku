@@ -4,6 +4,7 @@ pyobjc-core==13.1
 pyobjc-framework-Cocoa==13.1
 pyobjc-framework-Vision==13.1
 pyobjc-framework-Quartz==13.1
+pyobjc-framework-CoreML==13.1
 opencv-python-headless==5.1.0.95
 numpy==2.5.5
 py2app==0.28.10
