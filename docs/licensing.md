@@ -48,7 +48,7 @@ obligation has been fulfilled.
 
 ## Dependency and notice maintenance
 
-The current inventory records CPython 3.14.6, PyObjC 13.0, NumPy 2.5.5,
+The current inventory records CPython 3.14.6, PyObjC 13.1, NumPy 2.5.5,
 opencv-python-headless 5.1.0.95, py2app 0.28.10, and setuptools 84.2.1. It includes the wheel-supplied license
 texts, upstream PyObjC notices omitted from the core, Vision, and CoreML wheels, and SHA-256
 hashes of OpenCV's bundled native libraries. Source development supports the project's declared Python range.
