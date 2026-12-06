@@ -1,11 +1,11 @@
 {
   "versions": {
     "Python": "3.14.6",
-    "pyobjc-core": "13.0",
-    "pyobjc-framework-Cocoa": "13.0",
-    "pyobjc-framework-CoreML": "13.0",
-    "pyobjc-framework-Quartz": "13.0",
-    "pyobjc-framework-Vision": "13.0",
+    "pyobjc-core": "13.1",
+    "pyobjc-framework-Cocoa": "13.1",
+    "pyobjc-framework-CoreML": "13.1",
+    "pyobjc-framework-Quartz": "13.1",
+    "pyobjc-framework-Vision": "13.1",
     "numpy": "2.5.5",
     "opencv-python-headless": "5.1.0.95",
     "py2app": "0.28.10",
@@ -14,17 +14,17 @@
   "notices": [
     {
       "file": "pyobjc-framework-Cocoa--licenses--LICENSE.txt.txt",
-      "origin": "pyobjc-framework-Cocoa 13.0 wheel: pyobjc_framework_cocoa-13.0.dist-info/licenses/LICENSE.txt",
+      "origin": "pyobjc-framework-Cocoa 13.1 wheel: pyobjc_framework_cocoa-13.1.dist-info/licenses/LICENSE.txt",
       "sha256": "0ca04b07928d4872b9d9bb22187ca0426dd8bfab08f26eada0999a71dc81aaff"
     },
     {
       "file": "pyobjc-framework-Quartz--licenses--LICENSE.txt.txt",
-      "origin": "pyobjc-framework-Quartz 13.0 wheel: pyobjc_framework_quartz-13.0.dist-info/licenses/LICENSE.txt",
+      "origin": "pyobjc-framework-Quartz 13.1 wheel: pyobjc_framework_quartz-13.1.dist-info/licenses/LICENSE.txt",
       "sha256": "0ca04b07928d4872b9d9bb22187ca0426dd8bfab08f26eada0999a71dc81aaff"
     },
     {
       "file": "pyobjc-framework-CoreML--License.txt",
-      "origin": "https://github.com/ronaldoussoren/pyobjc/blob/v13.0/pyobjc-framework-CoreML/License.txt",
+      "origin": "https://github.com/ronaldoussoren/pyobjc/blob/v13.1/pyobjc-framework-CoreML/License.txt",
       "sha256": "0ca04b07928d4872b9d9bb22187ca0426dd8bfab08f26eada0999a71dc81aaff"
     },
     {
@@ -129,12 +129,12 @@
     },
     {
       "file": "pyobjc-core--License.txt",
-      "origin": "https://github.com/ronaldoussoren/pyobjc/blob/v13.0/pyobjc-core/License.txt",
+      "origin": "https://github.com/ronaldoussoren/pyobjc/blob/v13.1/pyobjc-core/License.txt",
       "sha256": "0ca04b07928d4872b9d9bb22187ca0426dd8bfab08f26eada0999a71dc81aaff"
     },
     {
       "file": "pyobjc-framework-Vision--License.txt",
-      "origin": "https://github.com/ronaldoussoren/pyobjc/blob/v13.0/pyobjc-framework-Vision/License.txt",
+      "origin": "https://github.com/ronaldoussoren/pyobjc/blob/v13.1/pyobjc-framework-Vision/License.txt",
       "sha256": "0ca04b07928d4872b9d9bb22187ca0426dd8bfab08f26eada0999a71dc81aaff"
     },
     {
