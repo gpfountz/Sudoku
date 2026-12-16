@@ -320,11 +320,29 @@ class Game:
         """Auto Complete fills only pencil marks that stand alone in a cell or unit."""
         return self.pencil_mark_placements()
 
-    def auto_complete_round(self) -> list[tuple[int, int]]:
-        """List the cells one Auto Complete pass fills, in the order it fills them."""
+    def next_auto_complete(
+        self, digit: int | None = None, near: int | None = None
+    ) -> tuple[int, int] | None:
+        """Choose the next Auto Complete placement, keeping to one digit while it lasts.
+
+        A placement for the previous digit wins over any other, so the digits are completed
+        one at a time. Among equal choices the cell closest to ``near`` comes first, then
+        the lowest cell index.
+        """
         if not self.can_edit_board or self.wrong_answers():
-            return []
-        return sorted(self._auto_complete_placements().items())
+            return None
+        placements: list[tuple[int, int]] = sorted(self._auto_complete_placements().items())
+        if not placements:
+            return None
+        same: list[tuple[int, int]] = [item for item in placements if item[1] == digit]
+
+        def distance(item: tuple[int, int]) -> int:
+            """Return the king-move distance from ``near`` to the item's cell."""
+            if near is None:
+                return 0
+            return max(abs(item[0] // 9 - near // 9), abs(item[0] % 9 - near % 9))
+
+        return min(same or placements, key=lambda item: (distance(item), item[0]))
 
     def auto_complete_reason(self, index: int, digit: int) -> frozenset[int]:
         """Return the cell plus each fully pencilled unit where the mark stands alone."""
@@ -344,13 +362,11 @@ class Game:
         ]
         return frozenset(cell for unit in alone for cell in unit) | {index}
 
-    def place_auto_complete(
-        self, index: int, digit: int, cleanup: bool = True, *, end_round: bool = False
-    ) -> bool:
+    def place_auto_complete(self, index: int, digit: int, cleanup: bool = True) -> bool:
         """Fill one Auto Complete cell as its own undoable edit.
 
-        Hint exclusions stay in force until the last cell of a pass, matching the single
-        edit that fast Auto Complete makes for each pass.
+        Hint exclusions stay in force: they were verified against the solution, so they
+        remain sound after the placement and keep fully pencilled cells qualifying.
         """
         if not self.can_edit_board or self.values[index] or digit not in DIGITS:
             return False
@@ -360,27 +376,27 @@ class Game:
         if cleanup:
             for peer in PEERS[index]:
                 self.notes[peer].discard(digit)
-        if end_round:
-            self.excluded = [set() for _ in range(81)]
         return self._record(before)
 
     def auto_complete_singles(self, cleanup: bool = True) -> int:
-        """Cascade lone pencil marks that match the solution in one board edit."""
+        """Cascade lone pencil marks that match the solution in one board edit.
+
+        Placements follow ``next_auto_complete``, finishing each digit before the next.
+        """
         if not self.can_edit_board or self.wrong_answers():
             return 0
         before: Snapshot = self.snapshot()
         completed: int = 0
-        while placements := self._auto_complete_placements():
-            for index, digit in sorted(placements.items()):
-                if self.values[index]:
-                    continue
-                self.values[index] = digit
-                self.notes[index].clear()
-                if cleanup:
-                    for peer in PEERS[index]:
-                        self.notes[peer].discard(digit)
-                completed += 1
-            self.excluded = [set() for _ in range(81)]
+        digit: int | None = None
+        index: int | None = None
+        while (placement := self.next_auto_complete(digit, index)) is not None:
+            index, digit = placement
+            self.values[index] = digit
+            self.notes[index].clear()
+            if cleanup:
+                for peer in PEERS[index]:
+                    self.notes[peer].discard(digit)
+            completed += 1
         self._record(before)
         return completed
 

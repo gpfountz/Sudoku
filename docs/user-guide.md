@@ -72,8 +72,9 @@ current answers. It is undoable and does not continuously refill.
 
 A mark is filled only when it matches the saved solution; incorrect marks are skipped. With no
 pencil marks, Auto Complete fills nothing. Each placement can leave new lone marks, which are
-filled in the same cascade. While the puzzle is in progress, Undo reverses the whole cascade in
-one step.
+filled in the same cascade. After filling a digit, Auto Complete keeps placing that same digit,
+nearest cell first, until none qualify, and only then moves to another digit. While the puzzle is
+in progress, Undo reverses the whole cascade in one step.
 
 Set **Auto Complete** to **Medium** or **Slow** in Settings to watch it work; Slow pauses longer at
 each step. The placement's digit becomes active, highlighting its pencil marks, and the selection
