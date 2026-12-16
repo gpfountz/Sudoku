@@ -7,6 +7,20 @@
 set -euo pipefail
 
 project_dir="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
+
+# Always build from an up-to-date main. Refuse to switch with uncommitted changes, then
+# restart from the pulled copy so Bash never keeps reading a script that the pull replaced.
+if [[ "${SUDOKU_DEPLOY_SYNCED:-}" != 1 ]]; then
+    cd "$project_dir"
+    if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+        printf 'Commit or stash your changes before deploying; the build uses main.\n' >&2
+        exit 1
+    fi
+    git switch main
+    git pull --ff-only
+    SUDOKU_DEPLOY_SYNCED=1 exec "$project_dir/scripts/build_and_deploy.sh" "$@"
+fi
+
 release_dir="${SUDOKU_RELEASE_DIR:-}"
 applications_dir="${SUDOKU_APPLICATIONS_DIR:-$HOME/Applications}"
 installed_bundle="$applications_dir/Sudoku.app"
