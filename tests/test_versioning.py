@@ -19,6 +19,7 @@ SCRIPT: str = "scripts/versioning.py"
 SOURCE: str = "sudoku/version.py"
 PRIMARY: str = "main"
 LINE: str = 'APP_VERSION: str = "{version}"'
+MERGE_DRIVER: str = "sudoku-version"
 
 
 def source(version: str, extra: str = "") -> str:
@@ -326,7 +327,11 @@ def test_install_upgrades_legacy_hooks(sandbox: Sandbox) -> None:
     managed.mkdir()
     (managed / "post-commit").write_text(legacy)
     sandbox.git("config", "core.hooksPath", str(managed))
+    stem: str = Path(SCRIPT).stem
+    driver: str = f"merge.{MERGE_DRIVER}.driver"
+    sandbox.git("config", driver, f'python -m scripts.{stem} merge "%O" "%A" "%B"')
     sandbox.tool("install")
+    assert SCRIPT in sandbox.git("config", "--get", driver).stdout
     assert sandbox.git("config", "--get", "core.hooksPath", check=False).stdout == ""
     assert not (hooks / "prepare-commit-msg").exists()
     assert not (managed / "post-commit").exists()
