@@ -105,19 +105,21 @@ catalog. Setting only the data directory does not isolate native window placemen
 
 ## Checks
 
+GitHub Actions does not run lint, type checks, or tests, because hosted macOS runners were too
+often unavailable. Run the full set locally on a Mac with a desktop session before every commit:
+
 ```sh
-.venv/bin/python -m pytest -q
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
 .venv/bin/mypy sudoku tests scripts setup.py launch.py
 .venv/bin/python -m sudoku.license_checks
-```
-
-Native AppKit and Vision checks require a macOS desktop session:
-
-```sh
 RUN_NATIVE_LAYOUT_TESTS=1 .venv/bin/python -m pytest -q
 ```
+
+`RUN_NATIVE_LAYOUT_TESTS=1` adds the native AppKit and Vision checks, which need a logged-in macOS
+desktop session. Without it, `.venv/bin/python -m pytest -q` runs only the non-native tests.
+Record in the pull request description that these checks passed and on which commit. The only
+GitHub check on pull requests is the [version check](#automatic-versioning).
 
 See [Validation](../VALIDATION.md) for source-check results and historical bundle verification.
 
