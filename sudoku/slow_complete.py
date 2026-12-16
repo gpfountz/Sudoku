@@ -40,7 +40,7 @@ Scheduler = Callable[[float, Callable[[], None]], Cancellable]
 class SlowAutoComplete:
     """Animate Auto Complete: pick the digit, walk the selection, show the reason, fill.
 
-    The run uses the same passes as fast Auto Complete. Every callback first checks that
+    The run picks cells the same way as fast Auto Complete. Every callback first checks that
     the board still matches what the run left behind, so an undo, a typed answer, a pause,
     or a new game ends the run quietly instead of fighting the player.
     """
@@ -66,7 +66,6 @@ class SlowAutoComplete:
         self.show: Callable[[frozenset[int]], None] = show
         self.placed_callback: Callable[[], None] = placed
         self.finished: Callable[[], None] = finished
-        self.queue: list[tuple[int, int]] = []
         self.target: tuple[int, int] | None = None
         self.reason: frozenset[int] = frozenset()
         self.pending: Cancellable | None = None
@@ -76,8 +75,7 @@ class SlowAutoComplete:
 
     def start(self) -> bool:
         """Begin the animation, or report that no cell can be filled."""
-        self.queue = self.game.auto_complete_round()
-        if not self.queue:
+        if self.game.next_auto_complete() is None:
             return False
         self.active = True
         self.expected = tuple(self.game.values)
@@ -108,19 +106,16 @@ class SlowAutoComplete:
         )
 
     def advance(self) -> None:
-        """Make the next digit active, starting a fresh pass when the current one is used up.
+        """Make the next digit active, staying on the previous digit while it has placements.
 
         The digit becomes active before the selection moves, so its matching pencil marks
-        are highlighted while the selection travels to the cell.
+        are highlighted while the selection travels to the nearest qualifying cell.
         """
-        while self.queue and self.game.values[self.queue[0][0]]:
-            self.queue.pop(0)
-        if not self.queue:
-            self.queue = self.game.auto_complete_round()
-        if not self.queue:
+        previous: int | None = self.target[1] if self.target is not None else None
+        self.target = self.game.next_auto_complete(previous, self.game.selected)
+        if self.target is None:
             self.stop()
             return
-        self.target = self.queue.pop(0)
         self.game.active_digit = self.target[1]
         self.show(frozenset())
         self.later(self.pace.digit, self.move)
@@ -147,8 +142,7 @@ class SlowAutoComplete:
         """Fill the target cell, then hold the result on screen briefly."""
         assert self.target is not None
         index, digit = self.target
-        end_round: bool = not any(not self.game.values[cell] for cell, _ in self.queue)
-        if self.game.place_auto_complete(index, digit, self.cleanup, end_round=end_round):
+        if self.game.place_auto_complete(index, digit, self.cleanup):
             self.completed += 1
         self.expected = tuple(self.game.values)
         if self.game.complete:
@@ -168,7 +162,6 @@ class SlowAutoComplete:
         self.active = False
         self.target = None
         self.reason = frozenset()
-        self.queue = []
         if was_active:
             self.show(frozenset())
             self.finished()
