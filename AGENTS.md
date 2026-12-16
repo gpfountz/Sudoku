@@ -9,8 +9,12 @@
   against `main` without waiting to be asked. Further work for an open pull request
   goes on the same branch.
 - Merge a pull request only when the user asks. Use a merge commit unless the user names
-  squash or rebase. First bring the branch up to date (see below) and confirm CI passes.
-- After pushing, verify the exact commit's GitHub CI on the pull request.
+  squash or rebase. First bring the branch up to date (see below) and confirm the local checks
+  and the GitHub version check pass.
+- GitHub CI runs only the version check. Before every commit, run the lint, type, license, and
+  full test checks locally on the user's Mac, including the native tests; see
+  [Checks](docs/development.md#checks). Note the result in the pull request description.
+- After pushing, verify the exact commit's version check on the pull request.
 
 ## Application versioning
 
