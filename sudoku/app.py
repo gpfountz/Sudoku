@@ -993,7 +993,7 @@ class AppController(NSObject):
         self.window.makeFirstResponder_(self.board)
 
     def autoComplete_(self, sender: Any) -> None:
-        """Fill logical singles and correct lone pencil marks, quickly or step by step.
+        """Fill digits with one possible cell in a unit, quickly or step by step.
 
         Pressing Auto Complete again during a slow run finishes the rest immediately.
         """
@@ -1027,8 +1027,8 @@ class AppController(NSObject):
                 self.slow_auto_complete = None
                 self.alert(
                     "No singles available",
-                    "No singles follow from the current answers, and no empty cell has "
-                    "a lone pencil mark that matches this puzzle’s solution.",
+                    "No digit has only one possible cell in any row, column, or box "
+                    "under the current answers.",
                 )
         else:
             completed: int = self.game.auto_complete_singles(self.preferences.cleanup_notes)
@@ -1037,8 +1037,8 @@ class AppController(NSObject):
             else:
                 self.alert(
                     "No singles available",
-                    "No singles follow from the current answers, and no empty cell has "
-                    "a lone pencil mark that matches this puzzle’s solution.",
+                    "No digit has only one possible cell in any row, column, or box "
+                    "under the current answers.",
                 )
         self.window.makeFirstResponder_(self.board)
 
@@ -1909,8 +1909,9 @@ class AppController(NSObject):
             "and givens. Starting on a cell with the chosen color removes it across the stroke. "
             "Press C again to return to the prior entry mode.\n\n"
             "Fill Candidates replaces notes with all candidates legal under the current entries. "
-            "Auto Complete repeatedly fills cells with one legal candidate and digits with one "
-            "legal position in a row, column, or box. The entire cascade is one undo action. "
+            "Auto Complete repeatedly fills digits that have only one legal position in a row, "
+            "column, or box. It works from the entered answers, not pencil marks. The entire "
+            "cascade is one undo action. "
             "With Auto Complete set to Slow in Settings, the selection walks to each cell, "
             "highlights the box, row, or column that forces it, and fills it after a pause; "
             "each cell is its own undo action. Press Auto Complete again to finish quickly. "

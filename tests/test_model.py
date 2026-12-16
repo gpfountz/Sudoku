@@ -238,9 +238,9 @@ def test_auto_complete_round_refuses_incorrect_answers(game: Game) -> None:
 
 
 def test_auto_complete_reason_names_forcing_units(game: Game, isolated_catalog: Catalog) -> None:
-    """Highlight hidden-single units, a naked single's peers, or a lone pencil mark."""
-    naked: Game = game_with_blanks(game, {0})
-    reason: frozenset[int] = naked.auto_complete_reason(0, naked.puzzle.solution[0])
+    """Highlight every box, row, and column where the digit has only this cell."""
+    last: Game = game_with_blanks(game, {0})
+    reason: frozenset[int] = last.auto_complete_reason(0, last.puzzle.solution[0])
     assert reason == frozenset(ROWS[0]) | frozenset(COLUMNS[0]) | frozenset(BOXES[0])
 
     sparse: Game = Game(isolated_catalog["Easy"][0])
@@ -252,10 +252,10 @@ def test_auto_complete_reason_names_forcing_units(game: Game, isolated_catalog: 
         hidden: list[tuple[int, ...]] = [
             unit for unit in units if [cell for cell in unit if digit in options[cell]] == [index]
         ]
-        expected: set[int] = {cell for unit in hidden or units for cell in unit}
+        expected: set[int] = {cell for unit in hidden for cell in unit}
         assert reason == expected
         sizes.add(len(reason))
-    assert 9 in sizes
+    assert 9 in sizes and min(sizes) >= 9
 
     note: Game = Game(game.puzzle)
     note.notes[2] = {note.puzzle.solution[2]}
@@ -327,8 +327,8 @@ def test_auto_complete_prefers_legal_single_over_incorrect_note(game: Game) -> N
     assert not singles_game.notes[1]
 
 
-def test_auto_complete_fills_reported_manual_single_and_undoes() -> None:
-    """Fill the reported r8c1=7 despite legal options {4, 7}, preserving undo and redo."""
+def test_auto_complete_ignores_correct_lone_pencil_mark() -> None:
+    """Leave r8c1 empty when only a pencil mark, not a unit, narrows it to 7."""
     givens: tuple[int, ...] = tuple(
         map(
             int, "043000610106000502500000009001020700050000020090705060600402003000080000030609070"
@@ -351,43 +351,37 @@ def test_auto_complete_fills_reported_manual_single_and_undoes() -> None:
     )
     game.notes[63] = {7}
     assert game.logical_candidates()[63] == {4, 7}
-    assert not game.forced_single_placements()
     before: Snapshot = game.snapshot()
-
-    assert game.auto_complete_singles() > 0
-    assert game.values[63] == 7
-    assert not game.wrong_answers()
-    assert len(game.undo_stack) == 1
-    after: Snapshot = game.snapshot()
-    assert game.undo()
+    assert game.auto_complete_round() == []
+    assert game.auto_complete_singles() == 0
     assert game.snapshot() == before
-    assert game.redo()
-    assert game.snapshot() == after
+    assert not game.undo_stack
 
 
 @pytest.mark.parametrize("cleanup", [True, False])
-def test_auto_complete_cascades_manual_singles_and_respects_cleanup(
-    game: Game, cleanup: bool
-) -> None:
-    """Cascade correct pencil singles only when peer cleanup exposes the next lone mark."""
+def test_auto_complete_ignores_lone_marks_on_open_board(game: Game, cleanup: bool) -> None:
+    """Correct lone pencil marks never fill a cell on their own."""
     game.notes[1] = {2}
     game.notes[2] = {2, 3}
-    game.notes[10] = {2, 5}
-    game.notes[80] = {8, 9}
     before: Snapshot = game.snapshot()
-
-    assert game.auto_complete_singles(cleanup) == (3 if cleanup else 1)
-    assert game.values[1] == 2
-    if cleanup:
-        assert game.values[2] == 3 and game.values[10] == 5
-        assert not game.notes[2] and not game.notes[10]
-    else:
-        assert game.values[2] == game.values[10] == 0
-        assert game.notes[2] == {2, 3} and game.notes[10] == {2, 5}
-    assert game.notes[80] == {8, 9}
-    assert len(game.undo_stack) == 1
-    assert game.undo()
+    assert game.auto_complete_singles(cleanup) == 0
     assert game.snapshot() == before
+    assert not game.undo_stack
+
+
+def test_auto_complete_skips_naked_singles_that_are_not_unit_singles(
+    isolated_catalog: Catalog,
+) -> None:
+    """A cell with one candidate waits until its digit has one position in a unit."""
+    naked_only_seen: bool = False
+    for puzzle in isolated_catalog["Easy"]:
+        board: Game = Game(puzzle)
+        hidden: dict[int, int] = board.hidden_single_placements()
+        naked_only: set[int] = set(board.forced_single_placements()) - set(hidden)
+        naked_only_seen = naked_only_seen or bool(naked_only)
+        assert board.auto_complete_round() == sorted(hidden.items())
+        assert not naked_only & {index for index, _ in board.auto_complete_round()}
+    assert naked_only_seen
 
 
 @pytest.mark.parametrize("notes", [{3}, {2, 3}])

@@ -62,11 +62,15 @@ Candidate entry is manual. By default, an answer removes matching notes from its
 be disabled in Settings. **Fill Candidates** replaces notes with all possibilities legal under the
 current answers. It is undoable and does not continuously refill.
 
-**Auto Complete** repeatedly fills cells with one legal candidate and digits with one legal position
-in a row, column, or box. It also fills a cell with a single pencil mark when that mark matches the
-saved solution; incorrect lone marks are skipped. New singles created by those answers or note
-cleanup are filled in the same cascade. While the puzzle is in progress, Undo reverses the
-whole cascade in one step.
+**Auto Complete** repeatedly fills digits that have only one legal position in a row, column, or
+box. It works from the entered answers (and any candidates a hint has ruled out), not from your
+pencil marks. New single positions created by those answers are filled in the same cascade. While
+the puzzle is in progress, Undo reverses the whole cascade in one step.
+
+Set **Auto Complete** to **Slow** in Settings to watch it work. The selection moves cell by cell to
+each placement, the box, row, or column where the digit has its only position is highlighted, and
+the cell is filled after a short pause. Each slow placement is its own undo step. Press Auto
+Complete again during a slow run to finish the rest immediately, or press Escape to stop it.
 
 ### Cell colors
 
@@ -237,7 +241,8 @@ until the next new puzzle begins another cycle. Older attempts absent from Histo
 
 Open **Sudoku → Settings…** or press **Command-comma**. Settings includes **System**, **Light**,
 and **Dark** appearance, themes, matching-digit and row/column/box highlighting, candidate dragging
-in answer mode, note cleanup, timer visibility, and daily-game difficulty limits. System appearance
+in answer mode, note cleanup, Auto Complete speed (Fast or Slow), timer visibility, and daily-game
+difficulty limits. System appearance
 is the default.
 
 Turn on **Play game sounds** to hear a completion chime and an incorrect-answer buzzer. The buzzer

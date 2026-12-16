@@ -286,6 +286,8 @@ def native_controller(
         try:
             yield controller
         finally:
+            if controller.slow_auto_complete is not None:
+                controller.slow_auto_complete.stop()
             controller.window.setDelegate_(None)
             controller.window.close()
             controller.board.controller = None
@@ -3459,17 +3461,23 @@ def test_slow_auto_complete_animates_on_timers_and_second_press_finishes(
     game.values = list(game.puzzle.solution)
     for index in (6, 10, 16, 20, 22, 37, 44, 54, 58, 63, 64, 66, 68, 72, 78):
         game.values[index] = 0
+    # Flush layout left pending by earlier native tests so it doesn't delay the first step.
+    NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.01))
     controller.autoComplete_(None)
     run: Any = controller.slow_auto_complete
-    assert run is not None and run.active
-    deadline: float = time.monotonic() + 5
-    while not controller.auto_complete_focus and time.monotonic() < deadline:
-        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.02))
-    assert controller.auto_complete_focus
-    assert game.selected in controller.auto_complete_focus
-    controller.board.display()
-    controller.autoComplete_(None)
-    assert game.complete
-    assert controller.slow_auto_complete is None
-    assert controller.auto_complete_focus == frozenset()
-    controller.show_completion.assert_called_once()
+    try:
+        assert run is not None and run.active
+        deadline: float = time.monotonic() + 15
+        while not controller.auto_complete_focus and time.monotonic() < deadline:
+            NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.02))
+        assert controller.auto_complete_focus
+        assert game.selected in controller.auto_complete_focus
+        controller.board.display()
+        controller.autoComplete_(None)
+        assert game.complete
+        assert controller.slow_auto_complete is None
+        assert controller.auto_complete_focus == frozenset()
+        controller.show_completion.assert_called_once()
+    finally:
+        if run is not None:
+            run.stop()
