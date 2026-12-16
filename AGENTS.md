@@ -1,34 +1,39 @@
 # Repository guidance
 
-## Version policy
+## Git workflow
 
-- Use `sudoku/version.py` as the single application version source. Package metadata, the
-  app bundle, and About Sudoku read it; do not add separate version literals.
-- Install this clone's local automation after creating its virtual environment:
-  `.venv/bin/python -m scripts.versioning install`.
-- On `main`, the first commit in a new batch increments the patch number once. Additional
-  commits retain it until a successful push to `origin/main`. Failed pushes do not end a batch.
-- A genuine new feature receives one minor increment, resetting patch to zero. After creating
-  its branch and before committing, run `.venv/bin/python -m scripts.versioning kind feature`.
-  Names beginning `feature/` or `codex/feature-` also identify new features automatically.
-- Bug fixes, PR repairs, and unclassified branches use patch batches. Mark a repair explicitly
-  with `.venv/bin/python -m scripts.versioning kind fix` when needed. Working on an existing
-  feature PR is not a new feature: after each push, its first follow-up fix increments patch
-  once, then holds that version through the remaining unpushed commits.
-- Merging a feature into `main` preserves its version; do not add an extra patch for the merge.
-- Never change major automatically. Only an explicit user request authorizes a major change.
-  For that approved change, edit the shared version and use
-  `git -c sudoku.versioning.manual=true commit ...`.
-- Leave the internal macOS build identifier separate from this source-version policy.
+- Make every change on its own branch, created from a freshly fetched
+  `origin/main`: `git fetch origin && git switch -c <branch> origin/main`.
+  Never commit to or push `main` directly.
+- When a change is ready, always commit it, push the branch, and open a pull request
+  against `main` without waiting to be asked. Further work for an open pull request
+  goes on the same branch.
+- Merge a pull request only when the user asks. Use a merge commit unless the user names
+  squash or rebase. First bring the branch up to date (see below) and confirm CI passes.
+- After pushing, verify the exact commit's GitHub CI on the pull request.
+
+## Application versioning
+
+- `sudoku/version.py` is the only application version source; package metadata, the app bundle, and About Sudoku read it.
+  Never edit the version by hand; keep platform build identifiers separate.
+- Install the clone-local hooks before the first commit:
+  `.venv/bin/python scripts/versioning.py install` (any Python 3.11+ works without the venv).
+- Each branch and pull request is one patch increment, applied by the hook at the first
+  commit. Further commits to the same branch do not increment again.
+- When a change is more than a fix, such as a new user-visible capability or a notable
+  behavior change, recommend a minor increment to the user in your reply and the pull
+  request description. Apply it only after they agree: run
+  `.venv/bin/python scripts/versioning.py kind minor`, then commit the staged version.
+- Change the major version only on the user's explicit request, using
+  `git -c appVersioning.manual=true commit`.
+- If `main` moved ahead of an open pull request, run `git fetch origin`,
+  `git merge origin/main`, then `git commit --no-edit` if the hook staged a new
+  version, and push. Do not use GitHub's "Update branch" button.
+- See [development.md](docs/development.md#automatic-versioning) for details.
 
 ## Delivery
 
 - Preserve the user's GitHub noreply identity in all public commits.
-- Work on `main` unless the user requests a branch. Push when appropriate, then verify the
-  exact commit's GitHub CI. Administrator bypass permits direct pushes; CI must still be checked.
-- Claude Code: commit and push only when the user explicitly asks for that action, and do
-  not offer a commit or push as the next step. When the user does ask for a push, verify
-  the exact commit's GitHub CI as above.
 - Repository secret-scanning alerts and Dependabot alerts are enabled. Keep repository push
   protection disabled unless the user explicitly changes that preference.
 - Publish source only. A built-app release requires separate user authorization and resolution

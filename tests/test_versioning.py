@@ -2,330 +2,334 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # See LICENSE for license terms and the warranty disclaimer.
 
-"""Exercise version batches using real commits, pushes, clones, and merges."""
+"""Exercise the installed branch-versioning hooks in disposable Git repositories."""
+
+from __future__ import annotations
 
 import os
 import shutil
 import subprocess
-from dataclasses import dataclass
+import sys
 from pathlib import Path
 
 import pytest
 
-from scripts.versioning import VERSION_FILE, install_hooks, set_branch_kind, version_from_source
+REPOSITORY: Path = Path(__file__).resolve().parents[1]
+SCRIPT: str = "scripts/versioning.py"
+SOURCE: str = "sudoku/version.py"
+PRIMARY: str = "main"
+LINE: str = 'APP_VERSION: str = "{version}"'
 
 
-@dataclass
-class Repository:
-    """Provide a small isolated checkout and its local bare origin."""
+def source(version: str, extra: str = "") -> str:
+    """Return version-file text holding a version and optional unrelated content."""
+    return f'"""Version source."""\n\n{LINE.format(version=version)}\n{extra}'
 
-    root: Path
-    remote: Path
 
-    def git(self, *arguments: str, success: bool = True) -> str:
-        """Invoke real Git without the user's global settings or credentials."""
-        environment: dict[str, str] = {
-            name: value for name, value in os.environ.items() if not name.startswith("GIT_")
+class Sandbox:
+    """A clone with the real hooks installed and a local bare remote as origin."""
+
+    def __init__(self, parent: Path) -> None:
+        """Publish a primary branch at 1.0.0 and install the hooks in a fresh clone."""
+        self.parent: Path = parent
+        self.remote: Path = parent / "remote.git"
+        self.path: Path = parent / "clone with spaces"
+        self.environment: dict[str, str] = {
+            key: value for key, value in os.environ.items() if not key.startswith("GIT_")
         }
-        environment.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
-        result: subprocess.CompletedProcess[str] = subprocess.run(
-            ["git", "-C", str(self.root), *arguments],
-            env=environment,
-            capture_output=True,
-            text=True,
+        self.environment.update(
+            {
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_AUTHOR_NAME": "Version Test",
+                "GIT_AUTHOR_EMAIL": "version@example.invalid",
+                "GIT_COMMITTER_NAME": "Version Test",
+                "GIT_COMMITTER_EMAIL": "version@example.invalid",
+            }
         )
-        assert (result.returncode == 0) == success, result.stdout + result.stderr
-        return result.stdout.strip() if success else result.stderr
+        seed: Path = parent / "seed"
+        seed.mkdir()
+        self.process(["git", "init", "-q", "--bare", "-b", PRIMARY, str(self.remote)], parent)
+        self.process(["git", "init", "-q", "-b", PRIMARY], seed)
+        (seed / SOURCE).parent.mkdir(parents=True, exist_ok=True)
+        (seed / SOURCE).write_text(source("1.0.0"))
+        (seed / SCRIPT).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPOSITORY / SCRIPT, seed / SCRIPT)
+        shutil.copy2(REPOSITORY / ".gitattributes", seed / ".gitattributes")
+        (seed / "app.txt").write_text("one\n")
+        self.process(["git", "add", "."], seed)
+        self.process(["git", "commit", "-q", "-m", "seed"], seed)
+        self.process(["git", "push", "-q", str(self.remote), PRIMARY], seed)
+        self.process(["git", "clone", "-q", str(self.remote), str(self.path)], parent)
+        self.tool("install")
 
-    def commit(self, message: str, file: str = "changes.txt") -> None:
-        """Stage a simple source edit, letting the actual hook update the version."""
-        path: Path = self.root / file
-        path.write_text((path.read_text() if path.exists() else "") + message + "\n")
-        self.git("add", "--", file)
-        self.git("commit", "-m", message)
+    def process(
+        self, command: list[str], cwd: Path, check: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        """Run a command with isolated Git configuration."""
+        result: subprocess.CompletedProcess[str] = subprocess.run(
+            command, cwd=cwd, env=self.environment, capture_output=True, text=True, check=False
+        )
+        if check and result.returncode:
+            raise AssertionError(f"{command} failed:\n{result.stdout}\n{result.stderr}")
+        return result
 
-    def version(self) -> str:
-        """Read the release version from the same shared file used by the app."""
-        return str(version_from_source((self.root / VERSION_FILE).read_text()))
+    def git(self, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        """Run Git in the clone."""
+        return self.process(["git", *arguments], self.path, check)
+
+    def tool(self, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+        """Run the versioning script in the clone."""
+        return self.process([sys.executable, SCRIPT, *arguments], self.path, check)
+
+    def change(self, name: str = "app.txt", text: str | None = None) -> None:
+        """Modify and stage a file."""
+        path: Path = self.path / name
+        current: str = path.read_text() if path.exists() else ""
+        path.write_text(text if text is not None else current + "change\n")
+        self.git("add", name)
+
+    def commit(self, message: str = "change", *extra: str) -> subprocess.CompletedProcess[str]:
+        """Stage a change and commit it."""
+        self.change()
+        return self.git("commit", "-q", "-m", message, *extra)
+
+    def staged(self) -> str:
+        """Return the version in the index."""
+        return self.git("show", f":{SOURCE}").stdout
+
+    def publish(self, branch: str) -> None:
+        """Simulate merging a pull request: move the remote primary branch to a branch tip."""
+        self.git(
+            "-c", "appVersioning.allowPrimary=true", "push", "-q", "origin", f"{branch}:{PRIMARY}"
+        )
+        self.git("fetch", "-q", "origin")
+
+
+def committed_version(sandbox: Sandbox, revision: str = "HEAD") -> str:
+    """Read the version value at a revision using the project's assignment format."""
+    text: str = sandbox.git("show", f"{revision}:{SOURCE}").stdout
+    for line in text.splitlines():
+        if line.startswith(LINE.split("{")[0].rstrip("\"'")):
+            return line.split('"')[1] if '"' in line else line.split("'")[1]
+    raise AssertionError(text)
 
 
 @pytest.fixture
-def repository(tmp_path: Path) -> Repository:
-    """Install real hooks in a tiny clone with no application data or native dependencies."""
-    remote: Path = tmp_path / "origin.git"
-    remote.mkdir()
-    subprocess.run(
-        ["git", "init", "--bare", "--initial-branch=main", str(remote)],
-        check=True,
-        capture_output=True,
+def sandbox(tmp_path: Path) -> Sandbox:
+    """Provide a fresh clone for each test."""
+    return Sandbox(tmp_path)
+
+
+def test_branch_takes_one_patch_for_all_its_commits(sandbox: Sandbox) -> None:
+    """Every commit on a branch shares the single patch increment."""
+    sandbox.git("switch", "-q", "-c", "fix-a")
+    sandbox.commit()
+    assert committed_version(sandbox) == "1.0.1"
+    sandbox.commit()
+    sandbox.git("push", "-q", "-u", "origin", "fix-a")
+    sandbox.commit()
+    assert committed_version(sandbox) == "1.0.1"
+    assert (sandbox.path / SOURCE).read_text() == source("1.0.1")
+
+
+def test_branch_names_do_not_imply_minor(sandbox: Sandbox) -> None:
+    """A feature-looking branch name still receives a patch by default."""
+    sandbox.git("switch", "-q", "-c", "feature/new-thing")
+    sandbox.commit()
+    assert committed_version(sandbox) == "1.0.1"
+
+
+def test_minor_classification_before_and_after_commits(sandbox: Sandbox) -> None:
+    """A minor branch takes one minor increment, also when classified late."""
+    sandbox.git("switch", "-q", "-c", "early")
+    sandbox.tool("kind", "minor")
+    sandbox.commit()
+    sandbox.commit()
+    assert committed_version(sandbox) == "1.1.0"
+    sandbox.git("switch", "-q", PRIMARY)
+    sandbox.git("switch", "-q", "-c", "late")
+    sandbox.commit()
+    assert committed_version(sandbox) == "1.0.1"
+    result = sandbox.tool("classify", "feature")
+    assert "Staged" in result.stdout
+    sandbox.git("commit", "-q", "-m", "Raise to minor")
+    assert committed_version(sandbox) == "1.1.0"
+    sandbox.commit()
+    assert committed_version(sandbox) == "1.1.0"
+
+
+def test_primary_commits_and_pushes_are_refused(sandbox: Sandbox) -> None:
+    """The primary branch only changes through pull requests."""
+    sandbox.change()
+    result = sandbox.git("commit", "-q", "-m", "direct", check=False)
+    assert result.returncode and "every change needs its own branch" in result.stderr
+    sandbox.git("switch", "-q", "-c", "topic")
+    sandbox.git("commit", "-q", "-m", "moved")
+    assert committed_version(sandbox) == "1.0.1"
+    pushed = sandbox.git("push", "origin", f"topic:{PRIMARY}", check=False)
+    assert pushed.returncode and "open a pull request" in pushed.stderr
+    deleted = sandbox.git("push", "origin", f":{PRIMARY}", check=False)
+    assert deleted.returncode
+    sandbox.git("push", "-q", "origin", "topic")
+
+
+def test_branch_rebumps_after_another_pull_request_merges(sandbox: Sandbox) -> None:
+    """Merging an advanced primary branch takes a fresh increment above it."""
+    sandbox.git("switch", "-q", "-c", "first")
+    sandbox.commit("first")
+    sandbox.git("switch", "-q", "-c", "second", PRIMARY)
+    sandbox.change("other.txt", "other\n")
+    sandbox.git("commit", "-q", "-m", "second")
+    assert committed_version(sandbox) == "1.0.1"
+    sandbox.publish("first")
+    merged = sandbox.git("merge", "-q", "--no-edit", f"origin/{PRIMARY}", check=False)
+    assert merged.returncode and "git commit --no-edit" in merged.stderr
+    sandbox.git("commit", "-q", "--no-edit")
+    assert committed_version(sandbox) == "1.0.2"
+    assert len(sandbox.git("show", "-s", "--format=%P").stdout.split()) == 2
+    assert (sandbox.path / "app.txt").read_text() == "one\nchange\n"
+
+
+def test_minor_merged_first_lifts_patch_branch(sandbox: Sandbox) -> None:
+    """A patch branch rebases its increment onto a newer minor via the merge driver."""
+    sandbox.git("switch", "-q", "-c", "feature")
+    sandbox.tool("kind", "minor")
+    sandbox.commit("feature")
+    sandbox.git("switch", "-q", "-c", "fix", PRIMARY)
+    sandbox.change("other.txt", "other\n")
+    sandbox.git("commit", "-q", "-m", "fix")
+    sandbox.publish("feature")
+    assert sandbox.git("merge", "-q", "--no-edit", f"origin/{PRIMARY}", check=False).returncode
+    sandbox.git("commit", "-q", "--no-edit")
+    assert committed_version(sandbox) == "1.1.1"
+
+
+def test_rebase_does_not_bump_and_classify_restores(sandbox: Sandbox) -> None:
+    """Rebased commits keep their versions; a staged increment repairs the branch."""
+    sandbox.git("switch", "-q", "-c", "first")
+    sandbox.commit("first")
+    sandbox.git("switch", "-q", "-c", "second", PRIMARY)
+    sandbox.change("other.txt", "other\n")
+    sandbox.git("commit", "-q", "-m", "second")
+    sandbox.publish("first")
+    sandbox.git("rebase", "-q", f"origin/{PRIMARY}")
+    assert committed_version(sandbox) == "1.0.1"
+    assert sandbox.tool("check", "--base", f"origin/{PRIMARY}", check=False).returncode
+    sandbox.tool("kind", "patch")
+    sandbox.git("commit", "-q", "-m", "Take a new patch")
+    assert committed_version(sandbox) == "1.0.2"
+    assert sandbox.tool("check", "--base", f"origin/{PRIMARY}").returncode == 0
+
+
+def test_empty_amend_and_retry_do_not_bump(sandbox: Sandbox) -> None:
+    """No version-only commits, and repeated attempts keep the same version."""
+    sandbox.git("switch", "-q", "-c", "topic")
+    sandbox.git("commit", "-q", "--allow-empty", "-m", "empty")
+    assert committed_version(sandbox) == "1.0.0"
+    assert sandbox.git("commit", "-q", "-m", "nothing", check=False).returncode
+    sandbox.commit()
+    sandbox.change()
+    sandbox.git("commit", "-q", "--amend", "--no-edit")
+    assert committed_version(sandbox) == "1.0.1"
+    sandbox.change()
+    sandbox.git("-c", "core.editor=false", "commit", check=False)
+    assert "1.0.1" in sandbox.staged()
+    sandbox.git("commit", "-q", "-m", "retry")
+    assert committed_version(sandbox) == "1.0.1"
+
+
+def test_partial_staging_and_unstaged_version_file_edits(sandbox: Sandbox) -> None:
+    """Only staged content and the version value are committed."""
+    sandbox.git("switch", "-q", "-c", "topic")
+    sandbox.change()
+    (sandbox.path / "app.txt").write_text("one\nchange\nunstaged\n")
+    (sandbox.path / SOURCE).write_text(source("1.0.0", "NOTE = 1\n"))
+    sandbox.git("commit", "-q", "-m", "partial")
+    assert sandbox.git("show", f"HEAD:{SOURCE}").stdout == source("1.0.1")
+    assert (sandbox.path / SOURCE).read_text() == source("1.0.1", "NOTE = 1\n")
+    assert "unstaged" not in sandbox.git("show", "HEAD:app.txt").stdout
+    assert "unstaged" in (sandbox.path / "app.txt").read_text()
+
+
+def test_selected_path_commit_keeps_index_in_step(sandbox: Sandbox) -> None:
+    """A commit of named paths leaves no stale version in the real index."""
+    sandbox.git("switch", "-q", "-c", "topic")
+    (sandbox.path / "app.txt").write_text("selected\n")
+    sandbox.git("commit", "-q", "-m", "selected", "--", "app.txt")
+    assert committed_version(sandbox) == "1.0.1"
+    assert sandbox.git("status", "--porcelain").stdout == ""
+
+
+def test_major_requires_manual_override(sandbox: Sandbox) -> None:
+    """Major edits are refused unless explicitly overridden for one commit."""
+    sandbox.git("switch", "-q", "-c", "major")
+    sandbox.change(SOURCE, source("2.0.0"))
+    result = sandbox.git("commit", "-q", "-m", "major", check=False)
+    assert result.returncode and "appVersioning.manual" in result.stderr
+    sandbox.git("-c", "appVersioning.manual=true", "commit", "-q", "-m", "major")
+    assert committed_version(sandbox) == "2.0.0"
+    sandbox.commit()
+    assert committed_version(sandbox) == "2.0.0"
+
+
+def test_check_command(sandbox: Sandbox) -> None:
+    """CI's check passes only when the branch is above its base."""
+    sandbox.git("switch", "-q", "-c", "topic")
+    sandbox.git("commit", "-q", "--allow-empty", "-m", "empty")
+    assert sandbox.tool("check", "--base", f"origin/{PRIMARY}", check=False).returncode
+    sandbox.commit()
+    assert sandbox.tool("check", "--base", f"origin/{PRIMARY}").returncode == 0
+
+
+def test_merge_driver_keeps_other_edits_and_real_conflicts(sandbox: Sandbox) -> None:
+    """Non-version edits merge normally; overlapping edits still conflict."""
+    sandbox.git("switch", "-q", "-c", "left")
+    sandbox.change(SOURCE, source("1.0.0", "LEFT = 1\n"))
+    sandbox.git("commit", "-q", "-m", "left")
+    sandbox.git("switch", "-q", "-c", "right", PRIMARY)
+    sandbox.tool("kind", "minor")
+    sandbox.change(SOURCE, "# header\n" + source("1.0.0"))
+    sandbox.git("commit", "-q", "-m", "right")
+    sandbox.git("merge", "-q", "--no-edit", "left")
+    assert sandbox.git("show", f"HEAD:{SOURCE}").stdout == "# header\n" + source(
+        "1.1.0", "LEFT = 1\n"
     )
-    root: Path = tmp_path / "working copy"
-    root.mkdir()
-    checkout: Repository = Repository(root, remote)
-    checkout.git("init", "--initial-branch=main")
-    checkout.git("config", "user.name", "Versioning Test")
-    checkout.git("config", "user.email", "versioning@example.invalid")
-    checkout.git("config", "commit.gpgsign", "false")
-    checkout.git("remote", "add", "origin", str(remote))
-    (root / "sudoku").mkdir()
-    (root / VERSION_FILE).write_text('APP_VERSION: str = "1.0.0"\n')
-    (root / "scripts").mkdir()
-    (root / "scripts/__init__.py").write_text('"""Versioning fixture."""\n')
-    shutil.copyfile(
-        Path(__file__).parents[1] / "scripts/versioning.py", root / "scripts/versioning.py"
+    sandbox.git("switch", "-q", "-c", "clash", PRIMARY)
+    sandbox.change(SOURCE, source("1.0.0", "LEFT = 2\n"))
+    sandbox.git("commit", "-q", "-m", "clash")
+    assert sandbox.git("merge", "--no-edit", "left", check=False).returncode
+    assert "<<<<<<<" in (sandbox.path / SOURCE).read_text()
+
+
+def test_install_is_repeatable_and_respects_foreign_hooks(sandbox: Sandbox) -> None:
+    """Reinstalling succeeds, legacy hooks are upgraded, foreign hooks are kept."""
+    sandbox.tool("install")
+    hooks: Path = Path(
+        sandbox.git("rev-parse", "--path-format=absolute", "--git-path", "hooks").stdout.strip()
     )
-    (root / ".gitignore").write_text("__pycache__/\n")
-    (root / ".gitattributes").write_text("sudoku/version.py merge=sudoku-version\n")
-    checkout.git("add", ".")
-    checkout.git("commit", "-m", "initial")
-    checkout.git("push", "--set-upstream", "origin", "main")
-    install_hooks(root)
-    return checkout
+    (hooks / "commit-msg").write_text("#!/bin/sh\nexit 0\n")
+    assert sandbox.tool("install", check=False).returncode
+    (hooks / "commit-msg").unlink()
+    assert sandbox.tool("install").returncode == 0
 
 
-def test_main_batches_end_only_after_successful_push(repository: Repository) -> None:
-    """Keep several commits at one patch version and increment after a successful push."""
-    repository.commit("first")
-    assert repository.version() == "1.0.1"
-    repository.commit("second")
-    assert repository.version() == "1.0.1"
-    reject: Path = repository.remote / "hooks/pre-receive"
-    reject.write_text("#!/bin/sh\nexit 1\n")
-    reject.chmod(0o755)
-    repository.git("push", "origin", "main", success=False)
-    repository.commit("after rejected push")
-    assert repository.version() == "1.0.1"
-    reject.unlink()
-    repository.git("push", "origin", "main")
-    repository.commit("next batch")
-    assert repository.version() == "1.0.2"
-
-
-@pytest.mark.parametrize("allow_empty", [False, True])
-@pytest.mark.parametrize("branch", ["main", "codex/feature-empty"])
-def test_no_source_changes_do_not_prepare_a_version(
-    repository: Repository, allow_empty: bool, branch: str
-) -> None:
-    """Leave the version alone for empty CI commits and unsuccessful no-change attempts."""
-    if branch != "main":
-        repository.git("switch", "-c", branch)
-    arguments: list[str] = ["commit", "-m", "no source changes"]
-    if allow_empty:
-        arguments.append("--allow-empty")
-    repository.git(*arguments, success=allow_empty)
-    assert repository.version() == "1.0.0"
-    assert repository.git("status", "--porcelain") == ""
-    repository.commit("actual change")
-    assert repository.version() == ("1.0.1" if branch == "main" else "1.1.0")
-
-
-def test_feature_once_then_pr_fixes_use_patch_batches(repository: Repository) -> None:
-    """Reserve one minor, then increment patch once for each pushed PR-fix batch."""
-    repository.git("switch", "-c", "codex/new-display")
-    set_branch_kind(repository.root, "feature")
-    repository.commit("new feature")
-    assert repository.version() == "1.1.0"
-    repository.commit("finish feature")
-    assert repository.version() == "1.1.0"
-    repository.git("push", "-u", "origin", "HEAD")
-    repository.commit("PR correction")
-    assert repository.version() == "1.1.1"
-    repository.commit("more PR corrections")
-    assert repository.version() == "1.1.1"
-    repository.git("push", "origin", "HEAD")
-    repository.commit("second PR-fix batch")
-    assert repository.version() == "1.1.2"
-
-
-def test_unclassified_pr_branch_defaults_to_patch(repository: Repository) -> None:
-    """Treat a branch for PR repair as a fix unless a genuine feature is declared."""
-    repository.git("switch", "-c", "codex/repair-pr")
-    repository.commit("fix PR")
-    assert repository.version() == "1.0.1"
-    repository.commit("another correction")
-    assert repository.version() == "1.0.1"
-    repository.git("push", "-u", "origin", "HEAD")
-    repository.commit("next corrections")
-    assert repository.version() == "1.0.2"
-
-
-@pytest.mark.parametrize("squash", [False, True])
-def test_merging_feature_preserves_version(repository: Repository, squash: bool) -> None:
-    """Retain the feature version in normal and squash merges without adding a patch."""
-    repository.git("switch", "-c", "codex/feature-layout")
-    repository.commit("feature", "feature.txt")
-    assert repository.version() == "1.1.0"
-    repository.git("switch", "main")
-    if squash:
-        repository.git("merge", "--squash", "codex/feature-layout")
-        repository.git("commit", "-m", "merge feature")
-    else:
-        repository.git("merge", "--no-ff", "codex/feature-layout", "-m", "merge feature")
-    assert repository.version() == "1.1.0"
-    repository.commit("same unpublished batch")
-    assert repository.version() == "1.1.0"
-    repository.git("push", "origin", "main")
-    repository.commit("main follow-up")
-    assert repository.version() == "1.1.1"
-
-
-def test_partial_staging_does_not_capture_unstaged_edits(repository: Repository) -> None:
-    """Commit the staged edit and version while retaining unrelated unstaged content."""
-    path: Path = repository.root / "changes.txt"
-    path.write_text("staged\n")
-    repository.git("add", "changes.txt")
-    path.write_text("unstaged\n")
-    repository.git("commit", "-m", "partial commit")
-    assert repository.git("show", "HEAD:changes.txt") == "staged"
-    assert path.read_text() == "unstaged\n"
-    assert repository.version() == "1.0.1"
-    assert repository.git("diff", "--cached") == ""
-
-
-def test_commit_only_uses_the_active_git_index(repository: Repository) -> None:
-    """Include the version even when Git supplies a temporary index for commit --only."""
-    repository.commit("initial edit")
-    repository.git("push", "origin", "main")
-    (repository.root / "changes.txt").write_text("selected edit\n")
-    repository.git("commit", "--only", "changes.txt", "-m", "only selected file")
-    assert repository.version() == "1.0.2"
-    assert '"1.0.2"' in repository.git("show", f"HEAD:{VERSION_FILE}")
-
-
-@pytest.mark.parametrize("extra", ["# Unstaged personal note\n", "\n"])
-def test_other_unstaged_version_edits_are_not_silently_added(
-    repository: Repository, extra: str
-) -> None:
-    """Refuse to stage unrelated changes inside the shared version file."""
-    path: Path = repository.root / VERSION_FILE
-    path.write_text(path.read_text() + extra)
-    (repository.root / "changes.txt").write_text("staged work\n")
-    repository.git("add", "changes.txt")
-    error: str = repository.git("commit", "-m", "keep unstaged note", success=False)
-    assert "Stage your other edits" in error
-    assert "personal note" not in repository.git("show", f":{VERSION_FILE}")
-
-
-def test_major_requires_explicit_manual_override(repository: Repository) -> None:
-    """Reject an accidental major change and accept only an explicitly requested override."""
-    (repository.root / VERSION_FILE).write_text('APP_VERSION: str = "2.0.0"\n')
-    repository.git("add", VERSION_FILE)
-    error: str = repository.git("commit", "-m", "unexpected major", success=False)
-    assert "Major changes require explicit approval" in error
-    repository.git("-c", "sudoku.versioning.manual=true", "commit", "-m", "approved major")
-    assert repository.version() == "2.0.0"
-
-
-def test_existing_hooks_are_preserved(repository: Repository) -> None:
-    """Do not replace another hook or partially change the installed hook set."""
-    path: Path = repository.root / ".git/hooks/pre-commit"
-    path.write_text("#!/bin/sh\n# user's existing hook\n")
-    before: bytes = (repository.root / ".git/hooks/pre-merge-commit").read_bytes()
-    with pytest.raises(ValueError, match="Existing hook"):
-        install_hooks(repository.root)
-    assert "user's existing hook" in path.read_text()
-    assert (repository.root / ".git/hooks/pre-merge-commit").read_bytes() == before
-
-
-def test_cloned_feature_continues_with_patch(repository: Repository, tmp_path: Path) -> None:
-    """Recover a published feature's version in another clone without local branch markers."""
-    repository.git("switch", "-c", "codex/feature-layout")
-    repository.commit("feature")
-    repository.git("push", "-u", "origin", "HEAD")
-    clone: Path = tmp_path / "second clone"
-    repository.git("clone", str(repository.remote), str(clone))
-    other: Repository = Repository(clone, repository.remote)
-    other.git("config", "user.name", "Versioning Test")
-    other.git("config", "user.email", "versioning@example.invalid")
-    other.git("config", "commit.gpgsign", "false")
-    other.git("switch", "codex/feature-layout")
-    install_hooks(clone)
-    other.commit("PR fix in new clone")
-    assert other.version() == "1.1.1"
-
-
-def test_legacy_metadata_can_transition_to_shared_version(repository: Repository) -> None:
-    """Read the previous static pyproject version during the automation's first commit."""
-    repository.git("rm", VERSION_FILE)
-    (repository.root / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
-    repository.git("add", "pyproject.toml")
-    repository.git("-c", "core.hooksPath=/dev/null", "commit", "-m", "legacy fixture")
-    (repository.root / "sudoku").mkdir(exist_ok=True)
-    (repository.root / VERSION_FILE).write_text('APP_VERSION: str = "1.0.0"\n')
-    repository.git("add", VERSION_FILE)
-    repository.git("commit", "-m", "introduce shared version")
-    assert repository.version() == "1.0.1"
-
-
-def test_parallel_main_and_feature_versions_merge_cleanly(repository: Repository) -> None:
-    """Keep the higher minor version when main has independently advanced its patch."""
-    repository.git("switch", "-c", "codex/feature-layout")
-    repository.commit("feature", "feature.txt")
-    assert repository.version() == "1.1.0"
-    repository.git("switch", "main")
-    repository.commit("main fix", "main.txt")
-    assert repository.version() == "1.0.1"
-    repository.git("merge", "--no-ff", "codex/feature-layout", "-m", "merge feature")
-    assert repository.version() == "1.1.0"
-    assert repository.git("status", "--porcelain") == ""
-
-
-def test_new_feature_resets_patch_and_nested_feature_gets_new_minor(repository: Repository) -> None:
-    """Reset patch to zero and distinguish a new feature from continued work on an old one."""
-    repository.commit("main patch")
-    repository.git("push", "origin", "main")
-    repository.git("switch", "-c", "codex/feature-one")
-    repository.commit("first feature")
-    assert repository.version() == "1.1.0"
-    repository.git("switch", "-c", "codex/feature-two")
-    repository.commit("second feature")
-    assert repository.version() == "1.2.0"
-
-
-def test_fix_classification_overrides_feature_name(repository: Repository) -> None:
-    """Use a patch for PR repairs even when the branch name resembles a feature."""
-    repository.git("switch", "-c", "codex/feature-pr-repair")
-    set_branch_kind(repository.root, "fix")
-    repository.commit("repair PR")
-    assert repository.version() == "1.0.1"
-
-
-def test_worktree_uses_shared_hooks(repository: Repository, tmp_path: Path) -> None:
-    """Install into the common hooks directory and run the policy from a linked worktree."""
-    linked: Path = tmp_path / "linked checkout"
-    repository.git("worktree", "add", "-b", "codex/feature-linked", str(linked))
-    install_hooks(linked)
-    other: Repository = Repository(linked, repository.remote)
-    other.commit("linked feature")
-    assert other.version() == "1.1.0"
-
-
-def test_merging_multiple_pr_fix_batches_preserves_patch(repository: Repository) -> None:
-    """Do not lower a PR's published patch version when it is merged into main."""
-    repository.git("switch", "-c", "codex/repair")
-    repository.commit("fix", "fix.txt")
-    repository.git("push", "-u", "origin", "HEAD")
-    repository.commit("PR correction", "fix.txt")
-    assert repository.version() == "1.0.2"
-    repository.git("switch", "main")
-    repository.git("merge", "--no-ff", "codex/repair", "-m", "merge repaired PR")
-    assert repository.version() == "1.0.2"
-
-
-def test_stale_branch_reservation_cannot_change_major(repository: Repository) -> None:
-    """Keep the major-version boundary even if stale local branch state requests a higher major."""
-    repository.git("switch", "-c", "codex/feature-stale")
-    repository.git("config", "branch.codex/feature-stale.sudokuVersion", "2.1.0")
-    (repository.root / "changes.txt").write_text("feature work\n")
-    repository.git("add", "changes.txt")
-    error: str = repository.git("commit", "-m", "feature", success=False)
-    assert "cannot change major" in error
-    assert repository.version() == "1.0.0"
-
-
-def test_rebase_amend_preserves_existing_version(repository: Repository) -> None:
-    """Replay and amend existing feature history without a new bump or detached-HEAD failure."""
-    repository.git("switch", "-c", "codex/feature-rebase")
-    repository.commit("feature")
-    repository.git("rebase", "--force-rebase", "--exec", "git commit --amend --no-edit", "main")
-    assert repository.version() == "1.1.0"
+def test_install_upgrades_legacy_hooks(sandbox: Sandbox) -> None:
+    """Hooks from the earlier batch-versioning tool are replaced or removed."""
+    hooks: Path = Path(
+        sandbox.git("rev-parse", "--path-format=absolute", "--git-path", "hooks").stdout.strip()
+    )
+    legacy: str = "#!/bin/sh\n# Sudoku automatic versioning\nexit 1\n"
+    (hooks / "prepare-commit-msg").write_text(legacy)
+    (hooks / "pre-commit").write_text(legacy)
+    managed: Path = sandbox.path / ".git" / "versioning-hooks"
+    managed.mkdir()
+    (managed / "post-commit").write_text(legacy)
+    sandbox.git("config", "core.hooksPath", str(managed))
+    sandbox.tool("install")
+    assert sandbox.git("config", "--get", "core.hooksPath", check=False).stdout == ""
+    assert not (hooks / "prepare-commit-msg").exists()
+    assert not (managed / "post-commit").exists()
+    sandbox.git("switch", "-q", "-c", "topic")
+    sandbox.commit()
+    assert committed_version(sandbox) == "1.0.1"
