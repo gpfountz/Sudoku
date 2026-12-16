@@ -229,18 +229,19 @@ def test_auto_complete_does_nothing_without_pencil_marks(
     for board in (game_with_blanks(game, SINGLES_BLANKS), Game(isolated_catalog["Easy"][0])):
         assert board.forced_single_placements()
         before: Snapshot = board.snapshot()
-        assert board.auto_complete_round() == []
+        assert board.next_auto_complete() is None
         assert board.auto_complete_singles() == 0
         assert board.snapshot() == before
         assert not board.undo_stack
 
 
-def test_auto_complete_round_matches_fast_order_and_places_one_cell(game: Game) -> None:
-    """Slow placement follows the fast pass order and records one undo entry per cell."""
+def test_next_auto_complete_places_one_cell_per_undo(game: Game) -> None:
+    """Without a previous digit, the lowest qualifying cell comes first; one undo per cell."""
     slow: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
-    fast: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
-    assert slow.auto_complete_round() == sorted(fast._auto_complete_placements().items())
-    index, digit = slow.auto_complete_round()[0]
+    assert slow.next_auto_complete() == min(slow._auto_complete_placements().items())
+    placement: tuple[int, int] | None = slow.next_auto_complete()
+    assert placement is not None
+    index, digit = placement
     before: Snapshot = slow.snapshot()
     assert slow.place_auto_complete(index, digit)
     assert slow.values[index] == digit == slow.puzzle.solution[index]
@@ -250,11 +251,44 @@ def test_auto_complete_round_matches_fast_order_and_places_one_cell(game: Game) 
     assert slow.snapshot() == before
 
 
-def test_auto_complete_round_refuses_incorrect_answers(game: Game) -> None:
-    """Slow mode, like fast mode, will not build on an incorrect answer."""
+def test_next_auto_complete_refuses_incorrect_answers(game: Game) -> None:
+    """Animated runs, like fast mode, will not build on an incorrect answer."""
     wrong: Game = marked_game_with_blanks(game, {1, 2})
     wrong.values[1] = wrong.puzzle.solution[2]
-    assert wrong.auto_complete_round() == []
+    assert wrong.next_auto_complete() is None
+
+
+def test_auto_complete_finishes_each_digit_before_the_next(game: Game) -> None:
+    """Once a digit is placed, every remaining placement for it comes before other digits."""
+    board: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
+    order: list[int] = []
+    digit: int | None = None
+    index: int | None = None
+    while (placement := board.next_auto_complete(digit, index)) is not None:
+        same: list[tuple[int, int]] = [
+            item for item in board._auto_complete_placements().items() if item[1] == digit
+        ]
+        if same:
+            assert placement[1] == digit
+        index, digit = placement
+        assert board.place_auto_complete(index, digit)
+        order.append(digit)
+    assert board.complete
+    runs: list[int] = [d for i, d in enumerate(order) if i == 0 or order[i - 1] != d]
+    assert len(runs) < len(order)
+
+    fast: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
+    assert fast.auto_complete_singles() == len(SINGLES_BLANKS)
+    assert fast.values == board.values
+
+
+def test_next_auto_complete_prefers_the_nearest_cell_for_the_digit(game: Game) -> None:
+    """Among cells for the same digit, the one closest to the selection is chosen."""
+    digit: int = game.puzzle.solution[1]
+    far: int = next(i for i in range(72, 81) if game.puzzle.solution[i] == digit)
+    board: Game = marked_game_with_blanks(game, {1, far})
+    assert board.next_auto_complete(digit, 80) == (far, digit)
+    assert board.next_auto_complete(digit, 0) == (1, digit)
 
 
 def test_auto_complete_reason_names_fully_pencilled_units(game: Game) -> None:
@@ -266,7 +300,7 @@ def test_auto_complete_reason_names_fully_pencilled_units(game: Game) -> None:
     board: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
     marks: list[set[int]] = board.pencil_marks()
     legal: list[set[int]] = board.logical_candidates()
-    for index, digit in board.auto_complete_round():
+    for index, digit in sorted(board._auto_complete_placements().items()):
         expected: set[int] = {index}
         for unit in (unit for unit in UNITS if index in unit):
             marked: list[int] = [cell for cell in unit if digit in marks[cell]]
