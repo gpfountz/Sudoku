@@ -6,7 +6,8 @@
 
 import pytest
 
-from sudoku.engine import candidates, conflicts, solve
+from sudoku.catalog import Catalog
+from sudoku.engine import BOXES, COLUMNS, ROWS, UNITS, candidates, conflicts, solve
 from sudoku.model import Game, Preferences, Puzzle, Snapshot
 
 
@@ -211,6 +212,54 @@ def test_auto_complete_cascades_until_the_board_is_solved(game: Game) -> None:
     assert singles_game.complete
     assert singles_game.undo_stack == [before]
     assert not singles_game.undo()
+
+
+def test_auto_complete_round_matches_fast_order_and_places_one_cell(game: Game) -> None:
+    """Slow placement follows the fast pass order and records one undo entry per cell."""
+    blanks: set[int] = {6, 10, 16, 20, 22, 37, 44, 54, 58, 63, 64, 66, 68, 72, 78}
+    slow: Game = game_with_blanks(game, blanks)
+    fast: Game = game_with_blanks(game, blanks)
+    assert slow.auto_complete_round() == sorted(fast._auto_complete_placements().items())
+    index, digit = slow.auto_complete_round()[0]
+    before: Snapshot = slow.snapshot()
+    assert slow.place_auto_complete(index, digit)
+    assert slow.values[index] == digit == slow.puzzle.solution[index]
+    assert slow.undo_stack == [before]
+    assert not slow.place_auto_complete(index, digit)
+    assert slow.undo()
+    assert slow.snapshot() == before
+
+
+def test_auto_complete_round_refuses_incorrect_answers(game: Game) -> None:
+    """Slow mode, like fast mode, will not build on an incorrect answer."""
+    wrong: Game = game_with_blanks(game, {1, 2})
+    wrong.values[1] = wrong.puzzle.solution[2]
+    assert wrong.auto_complete_round() == []
+
+
+def test_auto_complete_reason_names_forcing_units(game: Game, isolated_catalog: Catalog) -> None:
+    """Highlight hidden-single units, a naked single's peers, or a lone pencil mark."""
+    naked: Game = game_with_blanks(game, {0})
+    reason: frozenset[int] = naked.auto_complete_reason(0, naked.puzzle.solution[0])
+    assert reason == frozenset(ROWS[0]) | frozenset(COLUMNS[0]) | frozenset(BOXES[0])
+
+    sparse: Game = Game(isolated_catalog["Easy"][0])
+    options: list[set[int]] = sparse.logical_candidates()
+    sizes: set[int] = set()
+    for index, digit in sparse.auto_complete_round():
+        reason = sparse.auto_complete_reason(index, digit)
+        units: list[tuple[int, ...]] = [unit for unit in UNITS if index in unit]
+        hidden: list[tuple[int, ...]] = [
+            unit for unit in units if [cell for cell in unit if digit in options[cell]] == [index]
+        ]
+        expected: set[int] = {cell for unit in hidden or units for cell in unit}
+        assert reason == expected
+        sizes.add(len(reason))
+    assert 9 in sizes
+
+    note: Game = Game(game.puzzle)
+    note.notes[2] = {note.puzzle.solution[2]}
+    assert note.auto_complete_reason(2, note.puzzle.solution[2]) == frozenset({2})
 
 
 def test_completed_board_rejects_edits_and_undo_redo(game: Game) -> None:
@@ -421,6 +470,9 @@ def test_preferences_validate_values() -> None:
     assert prefs.error_check == "Rule Conflicts"
     assert prefs.highlight_digits is True
     assert Preferences.from_dict({}).theme == "Default"
+    assert Preferences.from_dict({}).auto_complete_speed == "Fast"
+    assert Preferences.from_dict({"auto_complete_speed": "Slow"}).auto_complete_speed == "Slow"
+    assert Preferences.from_dict({"auto_complete_speed": "slow"}).auto_complete_speed == "Fast"
     assert Preferences.from_dict({"theme": "Unknown"}).theme == "Default"
 
 

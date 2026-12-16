@@ -411,7 +411,7 @@ class SudokuBoard(AK.NSView):
             if prefs.highlight_digits and matching and game.values[index] == matching:
                 theme.board.matching_answer_fill.resolve().setFill()
                 AK.NSRectFill(rect)
-            if index in self.controller.hint_focus:
+            if index in self.controller.hint_focus or index in self.controller.auto_complete_focus:
                 theme.hints.focus_fill.resolve().setFill()
                 AK.NSRectFill(rect)
             if index in errors:
@@ -939,6 +939,8 @@ class SudokuBoard(AK.NSView):
         elif text in ("\x7f", "\uf728", "\x08", "0"):
             self.controller.erase_(None)
         elif text == "\x1b":
+            if self.controller.slow_auto_complete is not None:
+                self.controller.slow_auto_complete.stop()
             self.controller.clear_hint()
             self.controller.refresh()
         else:
