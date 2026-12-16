@@ -22,7 +22,7 @@ import Quartz as Q
 from Foundation import NSDate, NSProcessInfo, NSRunLoop, NSTimer
 
 from scripts.preview_hint_links import preview_game, preview_hint
-from sudoku.app import AppController
+from sudoku.app import SETTINGS_POPUPS, AppController
 from sudoku.board import CandidateLayout, SudokuBoard, candidate_layout
 from sudoku.catalog import Catalog
 from sudoku.celebration import CompletionOverlay
@@ -554,7 +554,7 @@ def test_named_themes_reach_settings_menus_dialogs_and_choice_text(
                     assert button.target() == choices and button.action() == "segmentPressed:"
                     assert button.bezelStyle() == action_bezel_style(theme.high_contrast)
         assert controller.controls["digit1"].theme is theme
-        for key in ("appearance", "theme", "error_check", "daily_minimum", "daily_maximum"):
+        for key in SETTINGS_POPUPS:
             popup: Any = controller.settings_controls[key]
             assert popup.theme is theme
             assert all(item.view().theme is theme for item in popup.itemArray())
@@ -1336,9 +1336,7 @@ def test_native_accent_tint_preserves_neutral_switch_details(appearance: str) ->
         AK.NSAppearance.setCurrentAppearance_(original)
 
 
-@pytest.mark.parametrize(
-    "key", ["appearance", "theme", "error_check", "daily_minimum", "daily_maximum"]
-)
+@pytest.mark.parametrize("key", SETTINGS_POPUPS)
 def test_settings_dropdowns_theme_open_rows_and_restore_native_menus(
     native_controller: Any, key: str
 ) -> None:
@@ -3440,3 +3438,38 @@ def test_digit_tiles_have_gaps_between_actual_frames(
         assert AK.NSMaxY(frame) <= grid.bounds().size.height + 0.5
         for other in frames[index + 1 :]:
             assert not AK.NSIntersectsRect(AK.NSInsetRect(frame, -1, -1), other)
+
+
+def test_slow_auto_complete_animates_on_timers_and_second_press_finishes(
+    native_controller: Any,
+) -> None:
+    """Slow mode highlights a reason between run-loop timers; a second press fills the rest."""
+    controller: Any = native_controller
+    controller.active_daily_date = None
+    controller.daily_games = {}
+    controller.store = Mock()
+    controller.current_hint = None
+    controller.hint_stage = 0
+    controller.save_problem = ""
+    controller.completion_shown = False
+    controller.save = Mock()
+    controller.show_completion = Mock()
+    controller.preferences.auto_complete_speed = "Slow"
+    game: Game = controller.game
+    game.values = list(game.puzzle.solution)
+    for index in (6, 10, 16, 20, 22, 37, 44, 54, 58, 63, 64, 66, 68, 72, 78):
+        game.values[index] = 0
+    controller.autoComplete_(None)
+    run: Any = controller.slow_auto_complete
+    assert run is not None and run.active
+    deadline: float = time.monotonic() + 5
+    while not controller.auto_complete_focus and time.monotonic() < deadline:
+        NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.02))
+    assert controller.auto_complete_focus
+    assert game.selected in controller.auto_complete_focus
+    controller.board.display()
+    controller.autoComplete_(None)
+    assert game.complete
+    assert controller.slow_auto_complete is None
+    assert controller.auto_complete_focus == frozenset()
+    controller.show_completion.assert_called_once()

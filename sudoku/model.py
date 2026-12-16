@@ -8,11 +8,12 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from sudoku.engine import DIGITS, PEERS, UNITS, candidates, conflicts
+from sudoku.engine import BOXES, COLUMNS, DIGITS, PEERS, ROWS, UNITS, candidates, conflicts
 from sudoku.theme_names import THEME_NAMES
 
 LEVELS: tuple[str, ...] = ("Easy", "Medium", "Hard", "Expert", "Master", "Extreme")
 COMPLETION_RANKS: tuple[str, ...] = ("Good", "Great", "Excellent")
+AUTO_COMPLETE_SPEEDS: tuple[str, ...] = ("Fast", "Slow")
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class Preferences:
     window_full_screen: bool = False
     input_order: str = "Cell First"
     error_check: str = "Rule Conflicts"
+    auto_complete_speed: str = "Fast"
     highlight_digits: bool = True
     dim_completed_digits: bool = True
     highlight_peers: bool = True
@@ -56,6 +58,7 @@ class Preferences:
             "theme": THEME_NAMES,
             "input_order": ("Cell First", "Number First"),
             "error_check": ("Off", "Rule Conflicts", "Against Solution"),
+            "auto_complete_speed": AUTO_COMPLETE_SPEEDS,
             "daily_minimum": LEVELS,
             "daily_maximum": LEVELS,
         }
@@ -284,6 +287,57 @@ class Game:
             }
         )
         return placements
+
+    def auto_complete_round(self) -> list[tuple[int, int]]:
+        """List the cells one Auto Complete pass fills, in the order it fills them."""
+        if not self.can_edit_board or self.wrong_answers():
+            return []
+        return sorted(self._auto_complete_placements().items())
+
+    def auto_complete_reason(self, index: int, digit: int) -> frozenset[int]:
+        """Return the box, row, or column cells that make a placement the only choice.
+
+        Hidden singles show each unit where the digit fits only this cell. A naked single
+        shows its row, column, and box together, since their answers rule out the other
+        digits. A lone pencil mark that no unit forces shows just its own cell.
+        """
+        options: list[set[int]] = self.logical_candidates()
+        units: tuple[tuple[int, ...], ...] = (
+            BOXES[index // 27 * 3 + index % 9 // 3],
+            ROWS[index // 9],
+            COLUMNS[index % 9],
+        )
+        hidden: list[tuple[int, ...]] = [
+            unit
+            for unit in units
+            if digit in options[index]
+            and all(digit not in options[cell] for cell in unit if cell != index)
+        ]
+        if hidden:
+            return frozenset(cell for unit in hidden for cell in unit)
+        if options[index] == {digit}:
+            return frozenset(cell for unit in units for cell in unit)
+        return frozenset({index})
+
+    def place_auto_complete(
+        self, index: int, digit: int, cleanup: bool = True, *, end_round: bool = False
+    ) -> bool:
+        """Fill one Auto Complete cell as its own undoable edit.
+
+        Hint exclusions stay in force until the last cell of a pass, matching the single
+        edit that fast Auto Complete makes for each pass.
+        """
+        if not self.can_edit_board or self.values[index] or digit not in DIGITS:
+            return False
+        before: Snapshot = self.snapshot()
+        self.values[index] = digit
+        self.notes[index].clear()
+        if cleanup:
+            for peer in PEERS[index]:
+                self.notes[peer].discard(digit)
+        if end_round:
+            self.excluded = [set() for _ in range(81)]
+        return self._record(before)
 
     def auto_complete_singles(self, cleanup: bool = True) -> int:
         """Cascade logical singles and correct lone pencil marks in one board edit."""
