@@ -37,6 +37,7 @@ from sudoku.controls import (
     linear_rgb,
     native_accent_filter,
 )
+from sudoku.engine import candidates
 from sudoku.hint_types import HintLink, HintNode, candidate_link
 from sudoku.hints import hint_steps
 from sudoku.history import GameHistoryEntry, HistoryStore
@@ -1817,6 +1818,7 @@ def test_completion_overlay_runs_during_native_alert(
     controller: Any = native_controller
     controller.game.values = list(controller.game.puzzle.solution)
     controller.game.values[1] = 0
+    controller.game.notes[1] = {controller.game.puzzle.solution[1]}
     assert controller.game.auto_complete_singles() == 1
     controller.game.completion_rank = controller.game.rank_for_completion()
     application: Any = AK.NSApplication.sharedApplication()
@@ -3461,6 +3463,7 @@ def test_slow_auto_complete_animates_on_timers_and_second_press_finishes(
     game.values = list(game.puzzle.solution)
     for index in (6, 10, 16, 20, 22, 37, 44, 54, 58, 63, 64, 66, 68, 72, 78):
         game.values[index] = 0
+    game.notes = candidates(game.values)
     # Flush layout left pending by earlier native tests so it doesn't delay the first step.
     NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.01))
     controller.autoComplete_(None)
