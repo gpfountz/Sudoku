@@ -655,7 +655,12 @@ def rendered_choice_bitmap(button: Any, native_bezel: bool = False) -> Any:
         button.effectiveAppearance().performAsCurrentDrawingAppearance_(render_pair)
     finally:
         image.unlockFocus()
-    return AK.NSBitmapImageRep.imageRepWithData_(image.TIFFRepresentation())
+    captured: Any = AK.NSBitmapImageRep.imageRepWithData_(image.TIFFRepresentation())
+    # The capture is tagged with the display's profile, but colorAtX_y_ labels every
+    # pixel Generic RGB. Convert the pixels to sRGB so their raw components are exact.
+    return captured.bitmapImageRepByConvertingToColorSpace_renderingIntent_(
+        AK.NSColorSpace.sRGBColorSpace(), AK.NSColorRenderingIntentDefault
+    )
 
 
 def rendered_choice_colors(button: Any) -> tuple[tuple[float, ...], tuple[float, ...]]:
@@ -777,13 +782,16 @@ def test_legacy_bezel_measurement_is_cached_without_changing_button_state(
     assert calls == [button, button]
 
 
-def choice_rgb(color: Any) -> tuple[float, ...]:
-    """Resolve an AppKit color to opaque sRGB components for rendered-pixel comparisons."""
-    resolved: Any = color.colorUsingColorSpace_(AK.NSColorSpace.sRGBColorSpace())
+def choice_rgb(pixel: Any) -> tuple[float, ...]:
+    """Read raw sRGB components of a pixel from a bitmap made by rendered_choice_bitmap.
+
+    The pixel's color claims Generic RGB, so converting it would shift its gamma; the
+    bitmap is already sRGB, which makes its raw components the true sRGB values.
+    """
     return (
-        float(resolved.redComponent()),
-        float(resolved.greenComponent()),
-        float(resolved.blueComponent()),
+        float(pixel.redComponent()),
+        float(pixel.greenComponent()),
+        float(pixel.blueComponent()),
     )
 
 
