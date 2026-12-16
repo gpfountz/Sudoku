@@ -13,7 +13,7 @@ from sudoku.theme_names import THEME_NAMES
 
 LEVELS: tuple[str, ...] = ("Easy", "Medium", "Hard", "Expert", "Master", "Extreme")
 COMPLETION_RANKS: tuple[str, ...] = ("Good", "Great", "Excellent")
-AUTO_COMPLETE_SPEEDS: tuple[str, ...] = ("Fast", "Slow")
+AUTO_COMPLETE_SPEEDS: tuple[str, ...] = ("Fast", "Medium", "Slow")
 
 
 @dataclass(frozen=True)
@@ -276,24 +276,49 @@ class Game:
                     placements[index] = digit
         return placements
 
-    def hidden_single_placements(self) -> dict[int, int]:
-        """Find digits that have only one possible cell in a row, column, or box."""
-        options: list[set[int]] = self.logical_candidates()
-        placements: dict[int, int] = {}
+    def pencil_marks(self) -> list[set[int]]:
+        """Return the player's pencil marks for empty cells only."""
+        return [
+            set() if value else set(notes)
+            for value, notes in zip(self.values, self.notes, strict=True)
+        ]
+
+    def pencil_mark_placements(self) -> dict[int, int]:
+        """Find pencil marks that stand alone in a fully pencilled cell or unit.
+
+        A cell qualifies when its only mark is the digit and every digit the placed numbers
+        still allow there is marked. A row, column, or box qualifies when exactly one cell
+        has the digit marked and every empty cell that could legally hold it is marked, so
+        a half-pencilled unit never counts. The mark must also match the solution; a board
+        without pencil marks has no placements.
+        """
+        marks: list[set[int]] = self.pencil_marks()
+        legal: list[set[int]] = self.logical_candidates()
+        proposals: set[tuple[int, int]] = {
+            (index, next(iter(cell)))
+            for index, cell in enumerate(marks)
+            if len(cell) == 1 and legal[index] <= cell
+        }
         for unit in UNITS:
-            for digit in sorted(DIGITS):
-                cells: list[int] = [index for index in unit if digit in options[index]]
-                if len(cells) == 1:
-                    index: int = cells[0]
-                    existing: int | None = placements.get(index)
-                    if existing is not None and existing != digit:
-                        return {}
-                    placements[index] = digit
-        return placements
+            for digit in DIGITS:
+                cells: list[int] = [index for index in unit if digit in marks[index]]
+                if len(cells) == 1 and self._unit_fully_marked(unit, digit, marks, legal):
+                    proposals.add((cells[0], digit))
+        return {index: digit for index, digit in proposals if digit == self.puzzle.solution[index]}
+
+    def _unit_fully_marked(
+        self,
+        unit: tuple[int, ...],
+        digit: int,
+        marks: list[set[int]],
+        legal: list[set[int]],
+    ) -> bool:
+        """Report whether every empty cell that could hold the digit has it marked."""
+        return all(digit in marks[cell] for cell in unit if digit in legal[cell])
 
     def _auto_complete_placements(self) -> dict[int, int]:
-        """Auto Complete fills only digits with a single possible cell in a unit."""
-        return self.hidden_single_placements()
+        """Auto Complete fills only pencil marks that stand alone in a cell or unit."""
+        return self.pencil_mark_placements()
 
     def auto_complete_round(self) -> list[tuple[int, int]]:
         """List the cells one Auto Complete pass fills, in the order it fills them."""
@@ -302,20 +327,22 @@ class Game:
         return sorted(self._auto_complete_placements().items())
 
     def auto_complete_reason(self, index: int, digit: int) -> frozenset[int]:
-        """Return the box, row, and column cells where the digit fits only this cell."""
-        options: list[set[int]] = self.logical_candidates()
+        """Return the cell plus each fully pencilled unit where the mark stands alone."""
+        marks: list[set[int]] = self.pencil_marks()
+        legal: list[set[int]] = self.logical_candidates()
         units: tuple[tuple[int, ...], ...] = (
             BOXES[index // 27 * 3 + index % 9 // 3],
             ROWS[index // 9],
             COLUMNS[index % 9],
         )
-        hidden: list[tuple[int, ...]] = [
+        alone: list[tuple[int, ...]] = [
             unit
             for unit in units
-            if digit in options[index]
-            and all(digit not in options[cell] for cell in unit if cell != index)
+            if digit in marks[index]
+            and all(digit not in marks[cell] for cell in unit if cell != index)
+            and self._unit_fully_marked(unit, digit, marks, legal)
         ]
-        return frozenset(cell for unit in hidden for cell in unit) or frozenset({index})
+        return frozenset(cell for unit in alone for cell in unit) | {index}
 
     def place_auto_complete(
         self, index: int, digit: int, cleanup: bool = True, *, end_round: bool = False
@@ -338,7 +365,7 @@ class Game:
         return self._record(before)
 
     def auto_complete_singles(self, cleanup: bool = True) -> int:
-        """Cascade single-position digits in rows, columns, and boxes in one board edit."""
+        """Cascade lone pencil marks that match the solution in one board edit."""
         if not self.can_edit_board or self.wrong_answers():
             return 0
         before: Snapshot = self.snapshot()

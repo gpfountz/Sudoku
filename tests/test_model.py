@@ -202,23 +202,43 @@ def test_fill_candidates_uses_entries_and_is_undoable(game: Game) -> None:
     assert game.snapshot() == before
 
 
+SINGLES_BLANKS: set[int] = {6, 10, 16, 20, 22, 37, 44, 54, 58, 63, 64, 66, 68, 72, 78}
+
+
+def marked_game_with_blanks(game: Game, blanks: set[int]) -> Game:
+    """Blank the requested cells and pencil in every legal candidate."""
+    marked: Game = game_with_blanks(game, blanks)
+    marked.notes = candidates(marked.values)
+    return marked
+
+
 def test_auto_complete_cascades_until_the_board_is_solved(game: Game) -> None:
-    """Recompute forced singles until solved and retain one snapshot for the cascade."""
-    blanks: set[int] = {6, 10, 16, 20, 22, 37, 44, 54, 58, 63, 64, 66, 68, 72, 78}
-    singles_game: Game = game_with_blanks(game, blanks)
+    """Fill lone pencil marks until solved and retain one snapshot for the cascade."""
+    singles_game: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
     before: Snapshot = singles_game.snapshot()
-    assert len(singles_game.forced_single_placements()) == 14
-    assert singles_game.auto_complete_singles() == 15
+    assert singles_game.auto_complete_singles() == len(SINGLES_BLANKS)
     assert singles_game.complete
     assert singles_game.undo_stack == [before]
     assert not singles_game.undo()
 
 
+def test_auto_complete_does_nothing_without_pencil_marks(
+    game: Game, isolated_catalog: Catalog
+) -> None:
+    """Computed candidates never drive Auto Complete, even when singles exist."""
+    for board in (game_with_blanks(game, SINGLES_BLANKS), Game(isolated_catalog["Easy"][0])):
+        assert board.forced_single_placements()
+        before: Snapshot = board.snapshot()
+        assert board.auto_complete_round() == []
+        assert board.auto_complete_singles() == 0
+        assert board.snapshot() == before
+        assert not board.undo_stack
+
+
 def test_auto_complete_round_matches_fast_order_and_places_one_cell(game: Game) -> None:
     """Slow placement follows the fast pass order and records one undo entry per cell."""
-    blanks: set[int] = {6, 10, 16, 20, 22, 37, 44, 54, 58, 63, 64, 66, 68, 72, 78}
-    slow: Game = game_with_blanks(game, blanks)
-    fast: Game = game_with_blanks(game, blanks)
+    slow: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
+    fast: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
     assert slow.auto_complete_round() == sorted(fast._auto_complete_placements().items())
     index, digit = slow.auto_complete_round()[0]
     before: Snapshot = slow.snapshot()
@@ -232,34 +252,33 @@ def test_auto_complete_round_matches_fast_order_and_places_one_cell(game: Game) 
 
 def test_auto_complete_round_refuses_incorrect_answers(game: Game) -> None:
     """Slow mode, like fast mode, will not build on an incorrect answer."""
-    wrong: Game = game_with_blanks(game, {1, 2})
+    wrong: Game = marked_game_with_blanks(game, {1, 2})
     wrong.values[1] = wrong.puzzle.solution[2]
     assert wrong.auto_complete_round() == []
 
 
-def test_auto_complete_reason_names_forcing_units(game: Game, isolated_catalog: Catalog) -> None:
-    """Highlight every box, row, and column where the digit has only this cell."""
-    last: Game = game_with_blanks(game, {0})
+def test_auto_complete_reason_names_fully_pencilled_units(game: Game) -> None:
+    """Highlight the cell plus each fully pencilled unit where its mark stands alone."""
+    last: Game = marked_game_with_blanks(game, {0})
     reason: frozenset[int] = last.auto_complete_reason(0, last.puzzle.solution[0])
     assert reason == frozenset(ROWS[0]) | frozenset(COLUMNS[0]) | frozenset(BOXES[0])
 
-    sparse: Game = Game(isolated_catalog["Easy"][0])
-    options: list[set[int]] = sparse.logical_candidates()
-    sizes: set[int] = set()
-    for index, digit in sparse.auto_complete_round():
-        reason = sparse.auto_complete_reason(index, digit)
-        units: list[tuple[int, ...]] = [unit for unit in UNITS if index in unit]
-        hidden: list[tuple[int, ...]] = [
-            unit for unit in units if [cell for cell in unit if digit in options[cell]] == [index]
-        ]
-        expected: set[int] = {cell for unit in hidden for cell in unit}
-        assert reason == expected
-        sizes.add(len(reason))
-    assert 9 in sizes and min(sizes) >= 9
+    board: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
+    marks: list[set[int]] = board.pencil_marks()
+    legal: list[set[int]] = board.logical_candidates()
+    for index, digit in board.auto_complete_round():
+        expected: set[int] = {index}
+        for unit in (unit for unit in UNITS if index in unit):
+            marked: list[int] = [cell for cell in unit if digit in marks[cell]]
+            if marked == [index] and all(
+                digit in marks[cell] for cell in unit if digit in legal[cell]
+            ):
+                expected |= set(unit)
+        assert board.auto_complete_reason(index, digit) == expected
 
-    note: Game = Game(game.puzzle)
-    note.notes[2] = {note.puzzle.solution[2]}
-    assert note.auto_complete_reason(2, note.puzzle.solution[2]) == frozenset({2})
+    open_board: Game = Game(game.puzzle)
+    open_board.notes[2] = {open_board.puzzle.solution[2]}
+    assert open_board.auto_complete_reason(2, open_board.puzzle.solution[2]) == frozenset({2})
 
 
 def test_completed_board_rejects_edits_and_undo_redo(game: Game) -> None:
@@ -288,47 +307,40 @@ def test_completed_board_rejects_edits_and_undo_redo(game: Game) -> None:
     assert solved.undo_stack == undo and solved.redo_stack == [before]
 
 
-def test_auto_complete_includes_hidden_singles(game: Game) -> None:
-    """Recognize a unit's sole position even when that cell has several legal digits."""
-    blanks: set[int] = {
-        6,
-        12,
-        13,
-        19,
-        24,
-        25,
-        29,
-        39,
-        42,
-        51,
-        58,
-        60,
-        61,
-        62,
-        66,
-        72,
-        74,
-        76,
-        77,
-        80,
-    }
-    singles_game: Game = game_with_blanks(game, blanks)
-    assert singles_game.logical_candidates()[24] == {4, 5}
-    assert singles_game.forced_single_placements()[24] == 4
+def test_auto_complete_fills_mark_alone_in_a_fully_pencilled_unit(game: Game) -> None:
+    """Fill a digit marked in only one cell of a fully marked unit, despite other marks."""
+    blanks: set[int] = {6, 12, 13, 19, 24, 25, 29, 39, 42, 51, 58, 60, 61, 62, 66, 72, 74, 76}
+    board: Game = marked_game_with_blanks(game, blanks | {77, 80})
+    assert board.notes[24] == board.logical_candidates()[24] == {4, 5}
+    assert board.pencil_mark_placements()[24] == 4
 
 
-def test_auto_complete_prefers_legal_single_over_incorrect_note(game: Game) -> None:
-    """Fill a rule-based single even when its pencil mark contains the wrong digit."""
+def test_auto_complete_waits_for_a_unit_to_be_fully_pencilled(game: Game) -> None:
+    """A lone mark in a half-pencilled row, column, or box is not filled."""
+    digit: int = game.puzzle.solution[1]
+    game.notes[1] = {digit, 9}
+    game.notes[10] = {9}
+    before: Snapshot = game.snapshot()
+    assert game.pencil_mark_placements() == {}
+    assert game.auto_complete_singles() == 0
+    assert game.snapshot() == before
+
+    game.notes[1] = {digit}
+    assert game.pencil_mark_placements() == {}
+
+
+def test_auto_complete_skips_wrong_lone_pencil_mark(game: Game) -> None:
+    """Never enter a lone mark that disagrees with the solution, even with one legal digit."""
     singles_game: Game = game_with_blanks(game, {1})
     singles_game.mark(1, 9)
     singles_game.undo_stack.clear()
-    assert singles_game.auto_complete_singles() == 1
-    assert singles_game.values[1] == singles_game.puzzle.solution[1]
-    assert not singles_game.notes[1]
+    before: Snapshot = singles_game.snapshot()
+    assert singles_game.auto_complete_singles() == 0
+    assert singles_game.snapshot() == before
 
 
-def test_auto_complete_ignores_correct_lone_pencil_mark() -> None:
-    """Leave r8c1 empty when only a pencil mark, not a unit, narrows it to 7."""
+def test_auto_complete_waits_for_a_fully_pencilled_cell() -> None:
+    """Leave r8c1 alone while a legal 4 is unmarked; fill 7 once a hint rules 4 out."""
     givens: tuple[int, ...] = tuple(
         map(
             int, "043000610106000502500000009001020700050000020090705060600402003000080000030609070"
@@ -351,50 +363,29 @@ def test_auto_complete_ignores_correct_lone_pencil_mark() -> None:
     )
     game.notes[63] = {7}
     assert game.logical_candidates()[63] == {4, 7}
+    assert 63 not in game.pencil_mark_placements()
+    game.notes[63] = {4, 7}
+    assert 63 not in game.pencil_mark_placements()
+    assert game.eliminate(((63, 4),))
+    assert game.notes[63] == game.logical_candidates()[63] == {7}
+    assert game.pencil_mark_placements().get(63) == 7
     before: Snapshot = game.snapshot()
-    assert game.auto_complete_round() == []
-    assert game.auto_complete_singles() == 0
+
+    assert game.auto_complete_singles() > 0
+    assert game.values[63] == 7
+    assert not game.wrong_answers()
+    assert game.undo()
     assert game.snapshot() == before
-    assert not game.undo_stack
 
 
 @pytest.mark.parametrize("cleanup", [True, False])
-def test_auto_complete_ignores_lone_marks_on_open_board(game: Game, cleanup: bool) -> None:
-    """Correct lone pencil marks never fill a cell on their own."""
-    game.notes[1] = {2}
-    game.notes[2] = {2, 3}
-    before: Snapshot = game.snapshot()
-    assert game.auto_complete_singles(cleanup) == 0
-    assert game.snapshot() == before
-    assert not game.undo_stack
-
-
-def test_auto_complete_skips_naked_singles_that_are_not_unit_singles(
-    isolated_catalog: Catalog,
-) -> None:
-    """A cell with one candidate waits until its digit has one position in a unit."""
-    naked_only_seen: bool = False
-    for puzzle in isolated_catalog["Easy"]:
-        board: Game = Game(puzzle)
-        hidden: dict[int, int] = board.hidden_single_placements()
-        naked_only: set[int] = set(board.forced_single_placements()) - set(hidden)
-        naked_only_seen = naked_only_seen or bool(naked_only)
-        assert board.auto_complete_round() == sorted(hidden.items())
-        assert not naked_only & {index for index, _ in board.auto_complete_round()}
-    assert naked_only_seen
-
-
-@pytest.mark.parametrize("notes", [{3}, {2, 3}])
-def test_auto_complete_skips_incorrect_or_incomplete_manual_notes(
-    game: Game, notes: set[int]
-) -> None:
-    """Leave wrong lone marks and partial multi-digit notes unchanged without revealing answers."""
-    game.notes[1] = notes
-    assert notes <= game.logical_candidates()[1]
-    before: Snapshot = game.snapshot()
-    assert game.auto_complete_singles() == 0
-    assert game.snapshot() == before
-    assert not game.undo_stack
+def test_auto_complete_cascades_with_or_without_cleanup(game: Game, cleanup: bool) -> None:
+    """Each placement can leave new lone marks; stale marks never block a legal fill."""
+    board: Game = marked_game_with_blanks(game, SINGLES_BLANKS)
+    before: Snapshot = board.snapshot()
+    assert board.auto_complete_singles(cleanup) == len(SINGLES_BLANKS)
+    assert board.complete
+    assert board.undo_stack == [before]
 
 
 def test_auto_complete_stops_without_forced_singles(game: Game) -> None:
@@ -465,7 +456,8 @@ def test_preferences_validate_values() -> None:
     assert prefs.highlight_digits is True
     assert Preferences.from_dict({}).theme == "Default"
     assert Preferences.from_dict({}).auto_complete_speed == "Fast"
-    assert Preferences.from_dict({"auto_complete_speed": "Slow"}).auto_complete_speed == "Slow"
+    for speed in ("Fast", "Medium", "Slow"):
+        assert Preferences.from_dict({"auto_complete_speed": speed}).auto_complete_speed == speed
     assert Preferences.from_dict({"auto_complete_speed": "slow"}).auto_complete_speed == "Fast"
     assert Preferences.from_dict({"theme": "Unknown"}).theme == "Default"
 

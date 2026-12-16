@@ -6,13 +6,11 @@
 
 from collections.abc import Callable
 
+from sudoku.engine import candidates
 from sudoku.model import Game, Puzzle
-from sudoku.slow_complete import (
-    MOVE_STEP_SECONDS,
-    PLACED_PAUSE_SECONDS,
-    REASON_PAUSE_SECONDS,
-    SlowAutoComplete,
-)
+from sudoku.slow_complete import PACES, Pace, SlowAutoComplete
+
+PACE: Pace = Pace(digit=0.4, move_step=0.1, reason=0.3, placed=0.2)
 
 BLANKS: set[int] = {6, 10, 16, 20, 22, 37, 44, 54, 58, 63, 64, 66, 68, 72, 78}
 
@@ -41,10 +39,12 @@ class Harness:
         self.shown: list[frozenset[int]] = []
         self.selections: list[int] = []
         self.placements: int = 0
+        self.placed_digits: list[tuple[int, int]] = []
         self.finished: int = 0
         self.run: SlowAutoComplete = SlowAutoComplete(
             game,
             cleanup,
+            pace=PACE,
             schedule=self.schedule,
             current_game=lambda: self.game,
             show=self.show,
@@ -64,8 +64,9 @@ class Harness:
         self.selections.append(self.game.selected)
 
     def placed(self) -> None:
-        """Count a filled cell."""
+        """Count a filled cell and note the active digit beside the value placed."""
         self.placements += 1
+        self.placed_digits.append((self.game.active_digit, self.game.values[self.game.selected]))
 
     def finish(self) -> None:
         """Count the end of the run."""
@@ -92,11 +93,13 @@ class Harness:
 
 
 def blank_game(game: Game, blanks: set[int] = BLANKS) -> Game:
-    """Make a solved board with the given cells left empty."""
+    """Make a solved board with the given cells empty and every candidate pencilled in."""
     givens: list[int] = list(game.puzzle.solution)
     for index in blanks:
         givens[index] = 0
-    return Game(Puzzle("slow-test", tuple(givens), game.puzzle.solution, 1.0, "Easy"))
+    board: Game = Game(Puzzle("slow-test", tuple(givens), game.puzzle.solution, 1.0, "Easy"))
+    board.notes = candidates(board.values)
+    return board
 
 
 def test_slow_run_walks_highlights_pauses_and_solves(game: Game) -> None:
@@ -111,20 +114,26 @@ def test_slow_run_walks_highlights_pauses_and_solves(game: Game) -> None:
     assert harness.finished == 1
     assert not harness.run.active
     assert harness.shown[-1] == frozenset()
-    assert delays.count(REASON_PAUSE_SECONDS) == len(BLANKS)
-    assert delays.count(PLACED_PAUSE_SECONDS) == len(BLANKS) - 1
-    assert MOVE_STEP_SECONDS in delays
+    assert delays.count(PACE.digit) == len(BLANKS)
+    assert delays.count(PACE.reason) == len(BLANKS)
+    assert delays.count(PACE.placed) == len(BLANKS) - 1
+    assert PACE.move_step in delays
     for before, after in zip(harness.selections, harness.selections[1:], strict=False):
         assert abs(before // 9 - after // 9) <= 1 and abs(before % 9 - after % 9) <= 1
     assert len(board.undo_stack) == len(BLANKS)
+    assert all(active == placed for active, placed in harness.placed_digits)
 
 
 def test_reason_is_shown_before_the_cell_is_filled(game: Game) -> None:
     """The highlight appears on an empty target and stays while the answer is held."""
     board: Game = blank_game(game, {0})
     board.selected = 0
+    board.active_digit = board.puzzle.solution[0] % 9 + 1
     harness: Harness = Harness(board)
     assert harness.run.start()
+    harness.tick()
+    assert board.active_digit == board.puzzle.solution[0]
+    assert harness.shown[-1] == frozenset() and board.values[0] == 0
     harness.tick()
     assert harness.shown[-1] and board.values[0] == 0
     harness.tick()
@@ -180,3 +189,12 @@ def test_start_reports_when_nothing_can_be_filled(game: Game) -> None:
     harness: Harness = Harness(game)
     assert not harness.run.start()
     assert harness.queue == [] and harness.finished == 0
+
+
+def test_slow_pauses_longer_than_medium_at_every_step() -> None:
+    """Settings offer Medium and Slow paces; Slow adds a quarter second to each pause."""
+    medium: Pace = PACES["Medium"]
+    slow: Pace = PACES["Slow"]
+    assert (medium.digit, medium.reason, medium.placed) == (0.5, 1.0, 0.7)
+    assert (slow.digit, slow.reason, slow.placed) == (1.5, 1.75, 1.25)
+    assert medium.move_step == slow.move_step

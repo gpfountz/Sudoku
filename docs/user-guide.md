@@ -62,15 +62,25 @@ Candidate entry is manual. By default, an answer removes matching notes from its
 be disabled in Settings. **Fill Candidates** replaces notes with all possibilities legal under the
 current answers. It is undoable and does not continuously refill.
 
-**Auto Complete** repeatedly fills digits that have only one legal position in a row, column, or
-box. It works from the entered answers (and any candidates a hint has ruled out), not from your
-pencil marks. New single positions created by those answers are filled in the same cascade. While
-the puzzle is in progress, Undo reverses the whole cascade in one step.
+**Auto Complete** works only from your pencil marks, and only where you have finished pencilling:
 
-Set **Auto Complete** to **Slow** in Settings to watch it work. The selection moves cell by cell to
-each placement, the box, row, or column where the digit has its only position is highlighted, and
-the cell is filled after a short pause. Each slow placement is its own undo step. Press Auto
-Complete again during a slow run to finish the rest immediately, or press Escape to stop it.
+- A cell is filled when its single pencil mark is the only digit the placed numbers still allow
+  there (digits a hint has ruled out don't count).
+- A cell is filled when its mark is the only one for that digit in a row, column, or box, and every
+  empty cell in that unit that could legally hold the digit is marked. A half-pencilled row,
+  column, or box never counts.
+
+A mark is filled only when it matches the saved solution; incorrect marks are skipped. With no
+pencil marks, Auto Complete fills nothing. Each placement can leave new lone marks, which are
+filled in the same cascade. While the puzzle is in progress, Undo reverses the whole cascade in
+one step.
+
+Set **Auto Complete** to **Medium** or **Slow** in Settings to watch it work; Slow pauses longer at
+each step. The placement's digit becomes active, highlighting its pencil marks, and the selection
+moves cell by cell to the placement. The fully pencilled box, row, or column where its mark stands
+alone is highlighted, and the cell is filled after a short pause. Each animated placement is its
+own undo step. Press Auto Complete again during an animated run to finish the rest immediately, or
+press Escape to stop it.
 
 ### Cell colors
 
@@ -241,9 +251,8 @@ until the next new puzzle begins another cycle. Older attempts absent from Histo
 
 Open **Sudoku → Settings…** or press **Command-comma**. Settings includes **System**, **Light**,
 and **Dark** appearance, themes, matching-digit and row/column/box highlighting, candidate dragging
-in answer mode, note cleanup, Auto Complete speed (Fast or Slow), timer visibility, and daily-game
-difficulty limits. System appearance
-is the default.
+in answer mode, note cleanup, Auto Complete speed (Fast, Medium, or Slow), timer visibility, and
+daily-game difficulty limits. System appearance is the default.
 
 Turn on **Play game sounds** to hear a completion chime and an incorrect-answer buzzer. The buzzer
 follows **Show errors**, so it sounds for duplicate digits in Rule Conflicts mode, or for incorrect

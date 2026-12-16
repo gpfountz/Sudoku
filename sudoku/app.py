@@ -48,7 +48,7 @@ from sudoku.model import AUTO_COMPLETE_SPEEDS, LEVELS, Game, Preferences, Puzzle
 from sudoku.player import PuzzleChoice
 from sudoku.puzzle_filter import solves_without_long_chains
 from sudoku.puzzle_import import ValidatedImport
-from sudoku.slow_complete import SlowAutoComplete
+from sudoku.slow_complete import PACES, SlowAutoComplete
 from sudoku.statistics_ui import StatisticsWindow
 from sudoku.storage import SaveError, Store
 from sudoku.theme import DEFAULT_THEME, Theme, theme_for_name
@@ -993,7 +993,7 @@ class AppController(NSObject):
         self.window.makeFirstResponder_(self.board)
 
     def autoComplete_(self, sender: Any) -> None:
-        """Fill digits with one possible cell in a unit, quickly or step by step.
+        """Fill lone pencil marks that match the solution, quickly or step by step.
 
         Pressing Auto Complete again during a slow run finishes the rest immediately.
         """
@@ -1011,11 +1011,12 @@ class AppController(NSObject):
                 "Check your entries first",
                 "Auto Complete stopped because at least one entered answer is incorrect.",
             )
-        elif self.preferences.auto_complete_speed == "Slow":
+        elif self.preferences.auto_complete_speed in PACES:
             self.clear_hint()
             run = SlowAutoComplete(
                 self.game,
                 self.preferences.cleanup_notes,
+                pace=PACES[self.preferences.auto_complete_speed],
                 schedule=self.schedule_step,
                 current_game=lambda: self.game,
                 show=self.show_auto_complete_focus,
@@ -1026,9 +1027,10 @@ class AppController(NSObject):
             if not run.start():
                 self.slow_auto_complete = None
                 self.alert(
-                    "No singles available",
-                    "No digit has only one possible cell in any row, column, or box "
-                    "under the current answers.",
+                    "No lone pencil marks",
+                    "Auto Complete fills a pencil mark that stands alone in its cell, row, "
+                    "column, or box, once every cell there that could legally hold that digit "
+                    "is pencilled. No such mark matches this puzzle’s solution.",
                 )
         else:
             completed: int = self.game.auto_complete_singles(self.preferences.cleanup_notes)
@@ -1036,9 +1038,10 @@ class AppController(NSObject):
                 self.changed()
             else:
                 self.alert(
-                    "No singles available",
-                    "No digit has only one possible cell in any row, column, or box "
-                    "under the current answers.",
+                    "No lone pencil marks",
+                    "Auto Complete fills a pencil mark that stands alone in its cell, row, "
+                    "column, or box, once every cell there that could legally hold that digit "
+                    "is pencilled. No such mark matches this puzzle’s solution.",
                 )
         self.window.makeFirstResponder_(self.board)
 
@@ -1747,8 +1750,8 @@ class AppController(NSObject):
             popup.setAccessibilityLabel_(title)
             if key == "auto_complete_speed":
                 popup.setToolTip_(
-                    "Slow shows each cell being solved. Press Auto Complete again to finish "
-                    "the rest quickly."
+                    "Medium and Slow show each cell being solved. Press Auto Complete again to "
+                    "finish the rest quickly."
                 )
             content.addSubview_(popup)
             self.settings_controls[key] = popup
@@ -1909,11 +1912,14 @@ class AppController(NSObject):
             "and givens. Starting on a cell with the chosen color removes it across the stroke. "
             "Press C again to return to the prior entry mode.\n\n"
             "Fill Candidates replaces notes with all candidates legal under the current entries. "
-            "Auto Complete repeatedly fills digits that have only one legal position in a row, "
-            "column, or box. It works from the entered answers, not pencil marks. The entire "
-            "cascade is one undo action. "
-            "With Auto Complete set to Slow in Settings, the selection walks to each cell, "
-            "highlights the box, row, or column that forces it, and fills it after a pause; "
+            "Auto Complete works only from your pencil marks. It fills a cell whose single mark "
+            "covers every digit still legal there, or whose mark is the only one for that digit "
+            "in a row, column, or box where every cell that could legally hold it is marked. "
+            "The mark must match the solution; wrong marks are skipped. It repeats as new lone "
+            "marks appear. The entire cascade is one undo action. "
+            "With Auto Complete set to Medium or Slow in Settings, the digit becomes active, "
+            "the selection walks to each cell, highlights the box, row, or column where its "
+            "mark stands alone, and fills it after a pause; "
             "each cell is its own undo action. Press Auto Complete again to finish quickly. "
             "Manual candidate entry is otherwise preserved, with optional peer cleanup.\n\n"
             "The timer stops while paused, minimized, or outside the app.",

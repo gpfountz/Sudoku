@@ -5,13 +5,26 @@
 """Step through Auto Complete one cell at a time so each placement can be watched."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 from sudoku.model import Game
 
-MOVE_STEP_SECONDS: float = 0.09
-REASON_PAUSE_SECONDS: float = 1.0
-PLACED_PAUSE_SECONDS: float = 0.7
+
+@dataclass(frozen=True)
+class Pace:
+    """Seconds spent on each visible step of an animated Auto Complete run."""
+
+    digit: float
+    move_step: float
+    reason: float
+    placed: float
+
+
+PACES: dict[str, Pace] = {
+    "Medium": Pace(digit=0.5, move_step=0.09, reason=1.0, placed=0.7),
+    "Slow": Pace(digit=1.5, move_step=0.09, reason=1.75, placed=1.25),
+}
 
 
 class Cancellable(Protocol):
@@ -25,7 +38,7 @@ Scheduler = Callable[[float, Callable[[], None]], Cancellable]
 
 
 class SlowAutoComplete:
-    """Animate Auto Complete: walk the selection, show the reason, pause, fill, pause.
+    """Animate Auto Complete: pick the digit, walk the selection, show the reason, fill.
 
     The run uses the same passes as fast Auto Complete. Every callback first checks that
     the board still matches what the run left behind, so an undo, a typed answer, a pause,
@@ -37,6 +50,7 @@ class SlowAutoComplete:
         game: Game,
         cleanup: bool,
         *,
+        pace: Pace,
         schedule: Scheduler,
         current_game: Callable[[], Game],
         show: Callable[[frozenset[int]], None],
@@ -46,6 +60,7 @@ class SlowAutoComplete:
         """Prepare a run; the callbacks redraw the board and report placements and the end."""
         self.game: Game = game
         self.cleanup: bool = cleanup
+        self.pace: Pace = pace
         self.schedule: Scheduler = schedule
         self.current_game: Callable[[], Game] = current_game
         self.show: Callable[[frozenset[int]], None] = show
@@ -93,7 +108,11 @@ class SlowAutoComplete:
         )
 
     def advance(self) -> None:
-        """Choose the next cell, starting a fresh pass when the current one is used up."""
+        """Make the next digit active, starting a fresh pass when the current one is used up.
+
+        The digit becomes active before the selection moves, so its matching pencil marks
+        are highlighted while the selection travels to the cell.
+        """
         while self.queue and self.game.values[self.queue[0][0]]:
             self.queue.pop(0)
         if not self.queue:
@@ -102,8 +121,9 @@ class SlowAutoComplete:
             self.stop()
             return
         self.target = self.queue.pop(0)
+        self.game.active_digit = self.target[1]
         self.show(frozenset())
-        self.move()
+        self.later(self.pace.digit, self.move)
 
     def move(self) -> None:
         """Walk the selection one cell at a time toward the target."""
@@ -113,7 +133,7 @@ class SlowAutoComplete:
         if selected == index:
             self.reason = self.game.auto_complete_reason(*self.target)
             self.show(self.reason)
-            self.later(REASON_PAUSE_SECONDS, self.place)
+            self.later(self.pace.reason, self.place)
             return
         row, column = divmod(selected, 9)
         target_row, target_column = divmod(index, 9)
@@ -121,7 +141,7 @@ class SlowAutoComplete:
         column += (target_column > column) - (target_column < column)
         self.game.selected = row * 9 + column
         self.show(frozenset())
-        self.later(MOVE_STEP_SECONDS, self.move)
+        self.later(self.pace.move_step, self.move)
 
     def place(self) -> None:
         """Fill the target cell, then hold the result on screen briefly."""
@@ -137,7 +157,7 @@ class SlowAutoComplete:
             return
         self.placed_callback()
         self.show(self.reason)
-        self.later(PLACED_PAUSE_SECONDS, self.advance)
+        self.later(self.pace.placed, self.advance)
 
     def stop(self) -> None:
         """End the run, withdraw any pending step, and clear the highlight."""
