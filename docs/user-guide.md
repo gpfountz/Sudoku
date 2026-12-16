@@ -262,6 +262,9 @@ answers in Against Solution mode. With error checking off, gameplay gives no inc
 Turn on **Avoid long chains** to screen puzzles started through **New Sudoku**. The app looks for
 a complete logical solve at the difficulty you choose, with at most five links per AIC, grouped
 AIC, or XY-Chain. Short patterns like Two-String Kites still count as available techniques.
+While the switch is on, hints also prefer chains within that limit, so a hint shows the same
+short-chain step the screen found instead of a longer chain. If no short-chain step fits the
+current board, hints fall back to chains of any length.
 If a search finds no match, try again, choose another difficulty, or turn the switch off.
 
 ### Themes and board cues

@@ -690,7 +690,18 @@ def hint_searches(
     )
 
 
-def iter_hints(game: Game) -> Iterator[Hint]:
+def iter_hints(game: Game, *, max_chain_links: int | None = None) -> Iterator[Hint]:
+    """Offer hints within a chain-length cap, falling back to any length if none fit."""
+    found: bool = False
+    for hint in tier_hints(game, max_chain_links):
+        found = True
+        yield hint
+    if max_chain_links is not None and not found:
+        # Notes or a puzzle started without screening can leave no short-chain step.
+        yield from tier_hints(game, None)
+
+
+def tier_hints(game: Game, max_chain_links: int | None) -> Iterator[Hint]:
     """Exhaust simpler tiers and their already-completed deductions before advancing."""
     if game.wrong_answers() or game.complete or game.paused:
         return
@@ -702,7 +713,9 @@ def iter_hints(game: Game) -> Iterator[Hint]:
     seen: set[tuple[tuple[tuple[int, int], ...], tuple[tuple[int, int], ...]]] = set()
     verified: set[tuple[int, int]] = set()
     prerequisites: list[str] = []
-    searches: tuple[Callable[[list[set[int]]], Iterator[Hint]], ...] = hint_searches(game)
+    searches: tuple[Callable[[list[set[int]]], Iterator[Hint]], ...] = hint_searches(
+        game, max_chain_links=max_chain_links
+    )
     cache: dict[int, list[Hint]] = {}
     for tier in range(len(searches)):
         while True:

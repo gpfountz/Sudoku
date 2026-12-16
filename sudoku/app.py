@@ -46,7 +46,7 @@ from sudoku.layout import MINIMUM_CONTENT_SIZE, AdaptiveLayout, fit_window_frame
 from sudoku.legal import COPYRIGHT_NOTICE, license_text, third_party_text
 from sudoku.model import AUTO_COMPLETE_SPEEDS, LEVELS, Game, Preferences, Puzzle
 from sudoku.player import PuzzleChoice
-from sudoku.puzzle_filter import solves_without_long_chains
+from sudoku.puzzle_filter import SHORT_CHAIN_MAX_LINKS, solves_without_long_chains
 from sudoku.puzzle_import import ValidatedImport
 from sudoku.slow_complete import PACES, SlowAutoComplete
 from sudoku.statistics_ui import StatisticsWindow
@@ -1614,15 +1614,21 @@ class AppController(NSObject):
             self.hint_stage = max(1, self.hint_stage - 1)
             self.present_hint()
 
+    @objc.python_method
+    def game_hints(self) -> Iterator[Hint]:
+        """Prefer short chains in hints while Avoid long chains is on."""
+        cap: int | None = SHORT_CHAIN_MAX_LINKS if self.preferences.avoid_long_chains else None
+        return iter_hints(self.game, max_chain_links=cap)
+
     def anotherHint_(self, sender: Any) -> None:
         """Show a different supported deduction, cycling after the final alternative."""
         if not self.game.can_edit_board or self.game.wrong_answers():
             return
         if self.hint_iterator is None:
-            self.hint_iterator = iter_hints(self.game)
+            self.hint_iterator = self.game_hints()
         self.current_hint = next(self.hint_iterator, None)
         if self.current_hint is None:
-            self.hint_iterator = iter_hints(self.game)
+            self.hint_iterator = self.game_hints()
             self.current_hint = next(self.hint_iterator, None)
         if self.current_hint:
             self.hint_stage = 1
@@ -1784,7 +1790,9 @@ class AppController(NSObject):
             toggle.setIdentifier_(key)
             toggle.setAccessibilityLabel_(title)
             if key == "avoid_long_chains":
-                toggle.setToolTip_("Applies when starting a new regular or daily puzzle.")
+                toggle.setToolTip_(
+                    "Screens new regular and daily puzzles and keeps hints to short chains."
+                )
             content.addSubview_(toggle)
             self.settings_controls[key] = toggle
             self.settings_controls[f"{key}_label"] = switch_label
@@ -1826,6 +1834,8 @@ class AppController(NSObject):
             self.set_daily_enabled(bool(value))
             return
         setattr(self.preferences, key, value)
+        if key == "avoid_long_chains":
+            self.hint_iterator = None
         if key == "game_sounds":
             if value:
                 game_sounds.prepare()
