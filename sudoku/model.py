@@ -8,11 +8,12 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from sudoku.engine import DIGITS, PEERS, UNITS, candidates, conflicts
+from sudoku.engine import BOXES, COLUMNS, DIGITS, PEERS, ROWS, UNITS, candidates, conflicts
 from sudoku.theme_names import THEME_NAMES
 
 LEVELS: tuple[str, ...] = ("Easy", "Medium", "Hard", "Expert", "Master", "Extreme")
 COMPLETION_RANKS: tuple[str, ...] = ("Good", "Great", "Excellent")
+AUTO_COMPLETE_SPEEDS: tuple[str, ...] = ("Fast", "Medium", "Slow")
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class Preferences:
     window_full_screen: bool = False
     input_order: str = "Cell First"
     error_check: str = "Rule Conflicts"
+    auto_complete_speed: str = "Fast"
     highlight_digits: bool = True
     dim_completed_digits: bool = True
     highlight_peers: bool = True
@@ -56,6 +58,7 @@ class Preferences:
             "theme": THEME_NAMES,
             "input_order": ("Cell First", "Number First"),
             "error_check": ("Off", "Rule Conflicts", "Against Solution"),
+            "auto_complete_speed": AUTO_COMPLETE_SPEEDS,
             "daily_minimum": LEVELS,
             "daily_maximum": LEVELS,
         }
@@ -273,20 +276,96 @@ class Game:
                     placements[index] = digit
         return placements
 
+    def pencil_marks(self) -> list[set[int]]:
+        """Return the player's pencil marks for empty cells only."""
+        return [
+            set() if value else set(notes)
+            for value, notes in zip(self.values, self.notes, strict=True)
+        ]
+
+    def pencil_mark_placements(self) -> dict[int, int]:
+        """Find pencil marks that stand alone in a fully pencilled cell or unit.
+
+        A cell qualifies when its only mark is the digit and every digit the placed numbers
+        still allow there is marked. A row, column, or box qualifies when exactly one cell
+        has the digit marked and every empty cell that could legally hold it is marked, so
+        a half-pencilled unit never counts. The mark must also match the solution; a board
+        without pencil marks has no placements.
+        """
+        marks: list[set[int]] = self.pencil_marks()
+        legal: list[set[int]] = self.logical_candidates()
+        proposals: set[tuple[int, int]] = {
+            (index, next(iter(cell)))
+            for index, cell in enumerate(marks)
+            if len(cell) == 1 and legal[index] <= cell
+        }
+        for unit in UNITS:
+            for digit in DIGITS:
+                cells: list[int] = [index for index in unit if digit in marks[index]]
+                if len(cells) == 1 and self._unit_fully_marked(unit, digit, marks, legal):
+                    proposals.add((cells[0], digit))
+        return {index: digit for index, digit in proposals if digit == self.puzzle.solution[index]}
+
+    def _unit_fully_marked(
+        self,
+        unit: tuple[int, ...],
+        digit: int,
+        marks: list[set[int]],
+        legal: list[set[int]],
+    ) -> bool:
+        """Report whether every empty cell that could hold the digit has it marked."""
+        return all(digit in marks[cell] for cell in unit if digit in legal[cell])
+
     def _auto_complete_placements(self) -> dict[int, int]:
-        """Combine logical singles with lone pencil marks checked against the solution."""
-        placements: dict[int, int] = self.forced_single_placements()
-        placements.update(
-            {
-                index: self.puzzle.solution[index]
-                for index, notes in enumerate(self.notes)
-                if not self.values[index] and notes == {self.puzzle.solution[index]}
-            }
+        """Auto Complete fills only pencil marks that stand alone in a cell or unit."""
+        return self.pencil_mark_placements()
+
+    def auto_complete_round(self) -> list[tuple[int, int]]:
+        """List the cells one Auto Complete pass fills, in the order it fills them."""
+        if not self.can_edit_board or self.wrong_answers():
+            return []
+        return sorted(self._auto_complete_placements().items())
+
+    def auto_complete_reason(self, index: int, digit: int) -> frozenset[int]:
+        """Return the cell plus each fully pencilled unit where the mark stands alone."""
+        marks: list[set[int]] = self.pencil_marks()
+        legal: list[set[int]] = self.logical_candidates()
+        units: tuple[tuple[int, ...], ...] = (
+            BOXES[index // 27 * 3 + index % 9 // 3],
+            ROWS[index // 9],
+            COLUMNS[index % 9],
         )
-        return placements
+        alone: list[tuple[int, ...]] = [
+            unit
+            for unit in units
+            if digit in marks[index]
+            and all(digit not in marks[cell] for cell in unit if cell != index)
+            and self._unit_fully_marked(unit, digit, marks, legal)
+        ]
+        return frozenset(cell for unit in alone for cell in unit) | {index}
+
+    def place_auto_complete(
+        self, index: int, digit: int, cleanup: bool = True, *, end_round: bool = False
+    ) -> bool:
+        """Fill one Auto Complete cell as its own undoable edit.
+
+        Hint exclusions stay in force until the last cell of a pass, matching the single
+        edit that fast Auto Complete makes for each pass.
+        """
+        if not self.can_edit_board or self.values[index] or digit not in DIGITS:
+            return False
+        before: Snapshot = self.snapshot()
+        self.values[index] = digit
+        self.notes[index].clear()
+        if cleanup:
+            for peer in PEERS[index]:
+                self.notes[peer].discard(digit)
+        if end_round:
+            self.excluded = [set() for _ in range(81)]
+        return self._record(before)
 
     def auto_complete_singles(self, cleanup: bool = True) -> int:
-        """Cascade logical singles and correct lone pencil marks in one board edit."""
+        """Cascade lone pencil marks that match the solution in one board edit."""
         if not self.can_edit_board or self.wrong_answers():
             return 0
         before: Snapshot = self.snapshot()

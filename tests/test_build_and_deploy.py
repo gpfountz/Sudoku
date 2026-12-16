@@ -45,6 +45,21 @@ case "$tool" in
         fi
         ;;
     osascript) step=quit ;;
+    git)
+        if [[ "$*" == 'status --porcelain --untracked-files=no' ]]; then
+            printf '%s' "${SUDOKU_TEST_GIT_STATUS:-}"
+            exit 0
+        elif [[ "$*" == 'switch main' ]]; then
+            step=switch
+        elif [[ "$*" == 'pull --ff-only' ]]; then
+            step=pull
+        else
+            exit 98
+        fi
+        printf '%s\n' "$step" >> "$SUDOKU_TEST_GIT_LOG"
+        if [[ "$step" == "${SUDOKU_TEST_FAILURE:-}" ]]; then exit 19; fi
+        exit 0
+        ;;
     mv)
         if [[ "$1" == */.sudoku-install.*/Sudoku.app ]]; then
             step=replace
@@ -96,6 +111,7 @@ class DeploymentCheck:
     applications: Path
     release: Path
     log: Path
+    git_log: Path
     used_release: Path
     environment: dict[str, str]
 
@@ -123,7 +139,7 @@ def deployment_check(tmp_path: Path) -> DeploymentCheck:
     dispatcher: Path = tools / "dispatcher"
     dispatcher.write_text(MOCK_TOOL_SCRIPT)
     dispatcher.chmod(0o755)
-    for tool in ("ditto", "codesign", "osascript", "mv"):
+    for tool in ("ditto", "codesign", "osascript", "mv", "git"):
         (tools / tool).symlink_to(dispatcher)
     python: Path = project / ".venv/bin/python"
     python.parent.mkdir(parents=True)
@@ -135,6 +151,7 @@ def deployment_check(tmp_path: Path) -> DeploymentCheck:
     (resources / "retired.txt").write_text("old resource\n")
     release: Path = tmp_path / "release output"
     log: Path = tmp_path / "steps.log"
+    git_log: Path = tmp_path / "git.log"
     used_release: Path = tmp_path / "used-release.txt"
     environment: dict[str, str] = {
         **os.environ,
@@ -142,11 +159,45 @@ def deployment_check(tmp_path: Path) -> DeploymentCheck:
         "SUDOKU_APPLICATIONS_DIR": str(applications),
         "SUDOKU_RELEASE_DIR": str(release),
         "SUDOKU_TEST_LOG": str(log),
+        "SUDOKU_TEST_GIT_LOG": str(git_log),
         "SUDOKU_TEST_RELEASE_FILE": str(used_release),
         "SUDOKU_TEST_PYTHON": sys.executable,
         "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
     }
-    return DeploymentCheck(script, applications, release, log, used_release, environment)
+    environment.pop("SUDOKU_DEPLOY_SYNCED", None)
+    return DeploymentCheck(script, applications, release, log, git_log, used_release, environment)
+
+
+def test_build_and_deploy_updates_main_first(deployment_check: DeploymentCheck) -> None:
+    """Switch to main and fast-forward it once, then deploy from the refreshed checkout."""
+    result: subprocess.CompletedProcess[str] = deployment_check.run()
+    assert result.returncode == 0, result.stderr
+    assert deployment_check.git_log.read_text().splitlines() == ["switch", "pull"]
+    assert deployment_check.log.read_text().splitlines()[0] == "dependencies"
+
+
+def test_uncommitted_changes_stop_before_switching(deployment_check: DeploymentCheck) -> None:
+    """Refuse to switch branches or build while tracked files have local changes."""
+    deployment_check.environment["SUDOKU_TEST_GIT_STATUS"] = " M sudoku/app.py\n"
+    result: subprocess.CompletedProcess[str] = deployment_check.run()
+    assert result.returncode != 0
+    assert "Commit or stash your changes" in result.stderr
+    assert not deployment_check.git_log.exists()
+    assert not deployment_check.log.exists()
+    resources: Path = deployment_check.applications / "Sudoku.app/Contents/Resources"
+    assert (resources / "version.txt").read_text() == "previous bundle\n"
+
+
+@pytest.mark.parametrize("failure", ["switch", "pull"])
+def test_failed_main_update_stops_before_build(
+    deployment_check: DeploymentCheck, failure: str
+) -> None:
+    """A failed switch or pull must not build or install from a stale or wrong branch."""
+    result: subprocess.CompletedProcess[str] = deployment_check.run(failure)
+    assert result.returncode != 0
+    assert deployment_check.git_log.read_text().splitlines()[-1] == failure
+    assert not deployment_check.log.exists()
+    assert not deployment_check.used_release.exists()
 
 
 def test_build_and_deploy_replaces_bundle(deployment_check: DeploymentCheck) -> None:

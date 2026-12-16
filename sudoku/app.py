@@ -16,7 +16,7 @@ from typing import Any
 
 import AppKit as AK
 import objc
-from Foundation import NSBundle, NSObject, NSRunLoop, NSTimer
+from Foundation import NSBundle, NSObject, NSRunLoop, NSRunLoopCommonModes, NSTimer
 from PyObjCTools import AppHelper
 
 from sudoku.board import SudokuBoard
@@ -44,10 +44,11 @@ from sudoku.import_session import replace_attempt
 from sudoku.imported import is_imported
 from sudoku.layout import MINIMUM_CONTENT_SIZE, AdaptiveLayout, fit_window_frame
 from sudoku.legal import COPYRIGHT_NOTICE, license_text, third_party_text
-from sudoku.model import LEVELS, Game, Preferences, Puzzle
+from sudoku.model import AUTO_COMPLETE_SPEEDS, LEVELS, Game, Preferences, Puzzle
 from sudoku.player import PuzzleChoice
 from sudoku.puzzle_filter import solves_without_long_chains
 from sudoku.puzzle_import import ValidatedImport
+from sudoku.slow_complete import PACES, SlowAutoComplete
 from sudoku.statistics_ui import StatisticsWindow
 from sudoku.storage import SaveError, Store
 from sudoku.theme import DEFAULT_THEME, Theme, theme_for_name
@@ -55,6 +56,26 @@ from sudoku.theme_names import THEME_NAMES
 from sudoku.version import APP_VERSION
 
 SHORT_CHAIN_SEARCH_LIMIT: int = 64
+SETTINGS_POPUPS: tuple[str, ...] = (
+    "appearance",
+    "theme",
+    "error_check",
+    "auto_complete_speed",
+    "daily_minimum",
+    "daily_maximum",
+)
+
+
+class TimerHandle:
+    """Let the slow Auto Complete runner cancel a pending main-run-loop timer."""
+
+    def __init__(self, timer: Any) -> None:
+        """Hold the scheduled timer."""
+        self.timer: Any = timer
+
+    def cancel(self) -> None:
+        """Invalidate the timer so its step never runs."""
+        self.timer.invalidate()
 
 
 class AppController(NSObject):
@@ -87,6 +108,8 @@ class AppController(NSObject):
     hint_focus: set[int]
     hint_removals: set[tuple[int, int]]
     hint_links: tuple[HintLink, ...] = ()
+    auto_complete_focus: frozenset[int] = frozenset()
+    slow_auto_complete: SlowAutoComplete | None = None
     last_tick: float
     last_save: float
     timer: Any
@@ -970,8 +993,17 @@ class AppController(NSObject):
         self.window.makeFirstResponder_(self.board)
 
     def autoComplete_(self, sender: Any) -> None:
-        """Apply logical singles and correct lone pencil marks in one board edit."""
+        """Fill lone pencil marks that match the solution, quickly or step by step.
+
+        Pressing Auto Complete again during a slow run finishes the rest immediately.
+        """
         self.board.finish_gesture()
+        run: SlowAutoComplete | None = self.slow_auto_complete
+        if run is not None and run.active:
+            if run.finish_fast():
+                self.changed()
+            self.window.makeFirstResponder_(self.board)
+            return
         if not self.game.can_edit_board:
             return
         if self.game.wrong_answers():
@@ -979,17 +1011,62 @@ class AppController(NSObject):
                 "Check your entries first",
                 "Auto Complete stopped because at least one entered answer is incorrect.",
             )
+        elif self.preferences.auto_complete_speed in PACES:
+            self.clear_hint()
+            run = SlowAutoComplete(
+                self.game,
+                self.preferences.cleanup_notes,
+                pace=PACES[self.preferences.auto_complete_speed],
+                schedule=self.schedule_step,
+                current_game=lambda: self.game,
+                show=self.show_auto_complete_focus,
+                placed=self.changed,
+                finished=self.slow_auto_complete_finished,
+            )
+            self.slow_auto_complete = run
+            if not run.start():
+                self.slow_auto_complete = None
+                self.alert(
+                    "No lone pencil marks",
+                    "Auto Complete fills a pencil mark that stands alone in its cell, row, "
+                    "column, or box, once every cell there that could legally hold that digit "
+                    "is pencilled. No such mark matches this puzzle’s solution.",
+                )
         else:
             completed: int = self.game.auto_complete_singles(self.preferences.cleanup_notes)
             if completed:
                 self.changed()
             else:
                 self.alert(
-                    "No singles available",
-                    "No singles follow from the current answers, and no empty cell has "
-                    "a lone pencil mark that matches this puzzle’s solution.",
+                    "No lone pencil marks",
+                    "Auto Complete fills a pencil mark that stands alone in its cell, row, "
+                    "column, or box, once every cell there that could legally hold that digit "
+                    "is pencilled. No such mark matches this puzzle’s solution.",
                 )
         self.window.makeFirstResponder_(self.board)
+
+    @objc.python_method
+    def schedule_step(self, delay: float, step: Any) -> Any:
+        """Run one slow Auto Complete step on the main run loop without blocking it."""
+
+        def fire(timer: Any) -> None:
+            step()
+
+        timer: Any = NSTimer.timerWithTimeInterval_repeats_block_(delay, False, fire)
+        NSRunLoop.mainRunLoop().addTimer_forMode_(timer, NSRunLoopCommonModes)
+        return TimerHandle(timer)
+
+    @objc.python_method
+    def show_auto_complete_focus(self, cells: frozenset[int]) -> None:
+        """Highlight the cells that justify the slow Auto Complete placement."""
+        self.auto_complete_focus = cells
+        self.refresh()
+
+    @objc.python_method
+    def slow_auto_complete_finished(self) -> None:
+        """Forget a slow run once it ends or the board changes underneath it."""
+        self.slow_auto_complete = None
+        self.auto_complete_focus = frozenset()
 
     def pause_(self, sender: Any) -> None:
         """Hide or restore the board and stop or resume elapsed play time."""
@@ -1482,6 +1559,8 @@ class AppController(NSObject):
 
     def hint_(self, sender: Any) -> None:
         """Offer a nudge, then an explanation, or clearly label missing solver coverage."""
+        if self.slow_auto_complete is not None:
+            self.slow_auto_complete.stop()
         if not self.game.can_edit_board:
             return
         self.board.finish_gesture()
@@ -1618,7 +1697,7 @@ class AppController(NSObject):
         """Show a native preferences window with immediately persisted choices."""
         if not self.settings_window:
             self.build_settings()
-        for name in ("appearance", "theme", "error_check", "daily_minimum", "daily_maximum"):
+        for name in SETTINGS_POPUPS:
             self.settings_controls[name].selectItemWithTitle_(getattr(self.preferences, name))
         for name in (
             "highlight_digits",
@@ -1640,7 +1719,7 @@ class AppController(NSObject):
     def build_settings(self) -> None:
         """Construct labeled Cocoa appearance, theme, and assistance preferences."""
         self.settings_window = AK.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            AK.NSMakeRect(0, 0, 470, 656),
+            AK.NSMakeRect(0, 0, 470, 706),
             AK.NSWindowStyleMaskTitled | AK.NSWindowStyleMaskClosable,
             AK.NSBackingStoreBuffered,
             False,
@@ -1650,9 +1729,10 @@ class AppController(NSObject):
         self.settings_window.center()
         content: Any = self.settings_window.contentView()
         for key, title, options, position in (
-            ("appearance", "Appearance", ["System", "Light", "Dark"], 599),
-            ("theme", "Theme", list(THEME_NAMES), 549),
-            ("error_check", "Show errors", ["Off", "Rule Conflicts", "Against Solution"], 499),
+            ("appearance", "Appearance", ["System", "Light", "Dark"], 649),
+            ("theme", "Theme", list(THEME_NAMES), 599),
+            ("error_check", "Show errors", ["Off", "Rule Conflicts", "Against Solution"], 549),
+            ("auto_complete_speed", "Auto Complete", list(AUTO_COMPLETE_SPEEDS), 499),
             ("daily_minimum", "Daily minimum", list(LEVELS), 110),
             ("daily_maximum", "Daily maximum", list(LEVELS), 60),
         ):
@@ -1668,6 +1748,11 @@ class AppController(NSObject):
             popup.setAction_("preferenceChanged:")
             popup.setIdentifier_(key)
             popup.setAccessibilityLabel_(title)
+            if key == "auto_complete_speed":
+                popup.setToolTip_(
+                    "Medium and Slow show each cell being solved. Press Auto Complete again to "
+                    "finish the rest quickly."
+                )
             content.addSubview_(popup)
             self.settings_controls[key] = popup
         for row, (key, title) in enumerate(
@@ -1735,9 +1820,7 @@ class AppController(NSObject):
         """Apply and persist the changed native setting immediately."""
         key: str = str(sender.identifier())
         value: str | bool = (
-            str(sender.titleOfSelectedItem())
-            if key in ("appearance", "theme", "error_check", "daily_minimum", "daily_maximum")
-            else bool(sender.state())
+            str(sender.titleOfSelectedItem()) if key in SETTINGS_POPUPS else bool(sender.state())
         )
         if key == "daily_enabled":
             self.set_daily_enabled(bool(value))
@@ -1806,7 +1889,7 @@ class AppController(NSObject):
             "Command-P: pause / resume\nCommand-N: new game\n"
             "Command-D: today’s daily game\nCommand-I: import puzzle\n"
             "Command-comma: settings\n"
-            "Escape: dismiss hint highlights\n\n"
+            "Escape: dismiss hint highlights or stop a slow Auto Complete\n\n"
             "Right-click a puzzle cell for Answer, Candidate, and Color actions. "
             "Choose an answer or candidate digit, or choose from the 3×3 color palette; "
             "the active digit is highlighted in the number lists, while checkmarks show "
@@ -1829,8 +1912,15 @@ class AppController(NSObject):
             "and givens. Starting on a cell with the chosen color removes it across the stroke. "
             "Press C again to return to the prior entry mode.\n\n"
             "Fill Candidates replaces notes with all candidates legal under the current entries. "
-            "Auto Complete repeatedly fills cells with one legal candidate and digits with one "
-            "legal position in a row, column, or box. The entire cascade is one undo action. "
+            "Auto Complete works only from your pencil marks. It fills a cell whose single mark "
+            "covers every digit still legal there, or whose mark is the only one for that digit "
+            "in a row, column, or box where every cell that could legally hold it is marked. "
+            "The mark must match the solution; wrong marks are skipped. It repeats as new lone "
+            "marks appear. The entire cascade is one undo action. "
+            "With Auto Complete set to Medium or Slow in Settings, the digit becomes active, "
+            "the selection walks to each cell, highlights the box, row, or column where its "
+            "mark stands alone, and fills it after a pause; "
+            "each cell is its own undo action. Press Auto Complete again to finish quickly. "
             "Manual candidate entry is otherwise preserved, with optional peer cleanup.\n\n"
             "The timer stops while paused, minimized, or outside the app.",
         ).runModal()
