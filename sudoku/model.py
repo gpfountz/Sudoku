@@ -276,17 +276,24 @@ class Game:
                     placements[index] = digit
         return placements
 
-    def _auto_complete_placements(self) -> dict[int, int]:
-        """Combine logical singles with lone pencil marks checked against the solution."""
-        placements: dict[int, int] = self.forced_single_placements()
-        placements.update(
-            {
-                index: self.puzzle.solution[index]
-                for index, notes in enumerate(self.notes)
-                if not self.values[index] and notes == {self.puzzle.solution[index]}
-            }
-        )
+    def hidden_single_placements(self) -> dict[int, int]:
+        """Find digits that have only one possible cell in a row, column, or box."""
+        options: list[set[int]] = self.logical_candidates()
+        placements: dict[int, int] = {}
+        for unit in UNITS:
+            for digit in sorted(DIGITS):
+                cells: list[int] = [index for index in unit if digit in options[index]]
+                if len(cells) == 1:
+                    index: int = cells[0]
+                    existing: int | None = placements.get(index)
+                    if existing is not None and existing != digit:
+                        return {}
+                    placements[index] = digit
         return placements
+
+    def _auto_complete_placements(self) -> dict[int, int]:
+        """Auto Complete fills only digits with a single possible cell in a unit."""
+        return self.hidden_single_placements()
 
     def auto_complete_round(self) -> list[tuple[int, int]]:
         """List the cells one Auto Complete pass fills, in the order it fills them."""
@@ -295,12 +302,7 @@ class Game:
         return sorted(self._auto_complete_placements().items())
 
     def auto_complete_reason(self, index: int, digit: int) -> frozenset[int]:
-        """Return the box, row, or column cells that make a placement the only choice.
-
-        Hidden singles show each unit where the digit fits only this cell. A naked single
-        shows its row, column, and box together, since their answers rule out the other
-        digits. A lone pencil mark that no unit forces shows just its own cell.
-        """
+        """Return the box, row, and column cells where the digit fits only this cell."""
         options: list[set[int]] = self.logical_candidates()
         units: tuple[tuple[int, ...], ...] = (
             BOXES[index // 27 * 3 + index % 9 // 3],
@@ -313,11 +315,7 @@ class Game:
             if digit in options[index]
             and all(digit not in options[cell] for cell in unit if cell != index)
         ]
-        if hidden:
-            return frozenset(cell for unit in hidden for cell in unit)
-        if options[index] == {digit}:
-            return frozenset(cell for unit in units for cell in unit)
-        return frozenset({index})
+        return frozenset(cell for unit in hidden for cell in unit) or frozenset({index})
 
     def place_auto_complete(
         self, index: int, digit: int, cleanup: bool = True, *, end_round: bool = False
@@ -340,7 +338,7 @@ class Game:
         return self._record(before)
 
     def auto_complete_singles(self, cleanup: bool = True) -> int:
-        """Cascade logical singles and correct lone pencil marks in one board edit."""
+        """Cascade single-position digits in rows, columns, and boxes in one board edit."""
         if not self.can_edit_board or self.wrong_answers():
             return 0
         before: Snapshot = self.snapshot()
