@@ -489,11 +489,20 @@ def test_preferences_validate_values() -> None:
     assert prefs.error_check == "Rule Conflicts"
     assert prefs.highlight_digits is True
     assert Preferences.from_dict({}).theme == "Default"
-    assert Preferences.from_dict({}).auto_complete_speed == "Fast"
-    for speed in ("Fast", "Medium", "Slow"):
-        assert Preferences.from_dict({"auto_complete_speed": speed}).auto_complete_speed == speed
-    assert Preferences.from_dict({"auto_complete_speed": "slow"}).auto_complete_speed == "Fast"
+    assert Preferences.from_dict({}).auto_complete_speed == "Instant"
+    for speed in ("Instant", "Fast", "Medium", "Slow"):
+        saved: dict[str, object] = {"auto_complete_speed": speed, "preferences_version": 2}
+        assert Preferences.from_dict(saved).auto_complete_speed == speed
+    assert Preferences.from_dict({"auto_complete_speed": "slow"}).auto_complete_speed == "Instant"
     assert Preferences.from_dict({"theme": "Unknown"}).theme == "Default"
+
+
+def test_old_fast_auto_complete_setting_loads_as_instant() -> None:
+    """Fast meant fill-at-once before Instant existed, so older saved settings keep that."""
+    for speed in ("Fast", "Medium", "Slow"):
+        expected: str = "Instant" if speed == "Fast" else speed
+        assert Preferences.from_dict({"auto_complete_speed": speed}).auto_complete_speed == expected
+    assert Preferences.from_dict({"auto_complete_speed": "Fast"}).preferences_version == 2
 
 
 def test_candidate_stroke_repeats_as_removal(game: Game) -> None:

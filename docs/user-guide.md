@@ -76,12 +76,24 @@ filled in the same cascade. After filling a digit, Auto Complete keeps placing t
 nearest cell first, until none qualify, and only then moves to another digit. While the puzzle is
 in progress, Undo reverses the whole cascade in one step.
 
-Set **Auto Complete** to **Medium** or **Slow** in Settings to watch it work; Slow pauses longer at
-each step. The placement's digit becomes active, highlighting its pencil marks, and the selection
-moves cell by cell to the placement. The fully pencilled box, row, or column where its mark stands
-alone is highlighted, and the cell is filled after a short pause. Each animated placement is its
-own undo step. Press Auto Complete again during an animated run to finish the rest immediately, or
-press Escape to stop it.
+**Auto Complete** in Settings has four speeds. **Instant**, the default, fills everything at once.
+**Fast**, **Medium**, and **Slow** animate each placement so you can watch it work:
+
+| Speed  | Choose digit | Each selection step | Show reason | Hold after filling |
+| ------ | ------------ | ------------------- | ----------- | ------------------ |
+| Fast   | 0.25 s       | 0.05 s              | 0.5 s       | 0.35 s             |
+| Medium | 0.5 s        | 0.09 s              | 1 s         | 0.7 s              |
+| Slow   | 1.5 s        | 0.09 s              | 1.75 s      | 1.25 s             |
+
+The placement's digit becomes active, highlighting its pencil marks, and the selection moves cell
+by cell to the placement. The fully pencilled box, row, or column where its mark stands alone is
+highlighted, and the cell is filled after a short pause. Each animated placement is its own undo
+step.
+
+Press Auto Complete again during an animated run to speed it up one step: Slow becomes Medium,
+Medium becomes Fast, and Fast becomes Instant, which fills the rest at once. The wait in progress
+restarts at the new speed. Speeding up affects only the current run; the next run starts at the
+speed chosen in Settings. Press Escape to stop a run.
 
 ### Cell colors
 
@@ -252,8 +264,8 @@ until the next new puzzle begins another cycle. Older attempts absent from Histo
 
 Open **Sudoku → Settings…** or press **Command-comma**. Settings includes **System**, **Light**,
 and **Dark** appearance, themes, matching-digit and row/column/box highlighting, candidate dragging
-in answer mode, note cleanup, Auto Complete speed (Fast, Medium, or Slow), timer visibility, and
-daily-game difficulty limits. System appearance is the default.
+in answer mode, note cleanup, Auto Complete speed (Instant, Fast, Medium, or Slow), timer
+visibility, and daily-game difficulty limits. System appearance is the default.
 
 Turn on **Play game sounds** to hear a completion chime and an incorrect-answer buzzer. The buzzer
 follows **Show errors**, so it sounds for duplicate digits in Rule Conflicts mode, or for incorrect
