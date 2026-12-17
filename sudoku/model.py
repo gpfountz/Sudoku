@@ -13,7 +13,8 @@ from sudoku.theme_names import THEME_NAMES
 
 LEVELS: tuple[str, ...] = ("Easy", "Medium", "Hard", "Expert", "Master", "Extreme")
 COMPLETION_RANKS: tuple[str, ...] = ("Good", "Great", "Excellent")
-AUTO_COMPLETE_SPEEDS: tuple[str, ...] = ("Fast", "Medium", "Slow")
+AUTO_COMPLETE_SPEEDS: tuple[str, ...] = ("Instant", "Fast", "Medium", "Slow")
+PREFERENCES_VERSION: int = 2
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,7 @@ class Preferences:
     window_full_screen: bool = False
     input_order: str = "Cell First"
     error_check: str = "Rule Conflicts"
-    auto_complete_speed: str = "Fast"
+    auto_complete_speed: str = "Instant"
     highlight_digits: bool = True
     dim_completed_digits: bool = True
     highlight_peers: bool = True
@@ -48,6 +49,7 @@ class Preferences:
     daily_enabled: bool = False
     daily_minimum: str = "Easy"
     daily_maximum: str = "Extreme"
+    preferences_version: int = PREFERENCES_VERSION
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Preferences":
@@ -65,6 +67,8 @@ class Preferences:
         for name, options in choices.items():
             if data.get(name) in options:
                 setattr(result, name, data[name])
+        if _saved_version(data) < 2 and result.auto_complete_speed == "Fast":
+            result.auto_complete_speed = "Instant"
         if LEVELS.index(result.daily_minimum) > LEVELS.index(result.daily_maximum):
             result.daily_minimum = "Easy"
             result.daily_maximum = "Extreme"
@@ -83,6 +87,15 @@ class Preferences:
             if type(data.get(name)) is bool:
                 setattr(result, name, data[name])
         return result
+
+
+def _saved_version(data: dict[str, Any]) -> int:
+    """Read the saved preferences format, treating files from before versioning as version 1.
+
+    Version 1 files used Fast for what is now Instant, so loading them keeps that behavior.
+    """
+    version: Any = data.get("preferences_version")
+    return version if type(version) is int else 1
 
 
 @dataclass(frozen=True)

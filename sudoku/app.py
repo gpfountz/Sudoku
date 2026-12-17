@@ -48,7 +48,7 @@ from sudoku.model import AUTO_COMPLETE_SPEEDS, LEVELS, Game, Preferences, Puzzle
 from sudoku.player import PuzzleChoice
 from sudoku.puzzle_filter import SHORT_CHAIN_MAX_LINKS, solves_without_long_chains
 from sudoku.puzzle_import import ValidatedImport
-from sudoku.slow_complete import PACES, SlowAutoComplete
+from sudoku.slow_complete import PACES, SlowAutoComplete, faster_speed
 from sudoku.statistics_ui import StatisticsWindow
 from sudoku.storage import SaveError, Store
 from sudoku.theme import DEFAULT_THEME, Theme, theme_for_name
@@ -110,6 +110,7 @@ class AppController(NSObject):
     hint_links: tuple[HintLink, ...] = ()
     auto_complete_focus: frozenset[int] = frozenset()
     slow_auto_complete: SlowAutoComplete | None = None
+    slow_auto_complete_speed: str = "Instant"
     last_tick: float
     last_save: float
     timer: Any
@@ -995,13 +996,13 @@ class AppController(NSObject):
     def autoComplete_(self, sender: Any) -> None:
         """Fill lone pencil marks that match the solution, quickly or step by step.
 
-        Pressing Auto Complete again during a slow run finishes the rest immediately.
+        Each press during an animated run steps it up one speed, from Slow through Medium and
+        Fast to Instant, which fills the rest at once. The saved setting is unchanged.
         """
         self.board.finish_gesture()
         run: SlowAutoComplete | None = self.slow_auto_complete
         if run is not None and run.active:
-            if run.finish_fast():
-                self.changed()
+            self.speed_up_auto_complete(run)
             self.window.makeFirstResponder_(self.board)
             return
         if not self.game.can_edit_board:
@@ -1013,6 +1014,7 @@ class AppController(NSObject):
             )
         elif self.preferences.auto_complete_speed in PACES:
             self.clear_hint()
+            self.slow_auto_complete_speed = self.preferences.auto_complete_speed
             run = SlowAutoComplete(
                 self.game,
                 self.preferences.cleanup_notes,
@@ -1044,6 +1046,16 @@ class AppController(NSObject):
                     "is pencilled. No such mark matches this puzzle’s solution.",
                 )
         self.window.makeFirstResponder_(self.board)
+
+    @objc.python_method
+    def speed_up_auto_complete(self, run: SlowAutoComplete) -> None:
+        """Move an animated run to the next quicker speed, finishing it once that is Instant."""
+        speed: str = faster_speed(self.slow_auto_complete_speed)
+        self.slow_auto_complete_speed = speed
+        if speed in PACES:
+            run.change_pace(PACES[speed])
+        elif run.finish_fast():
+            self.changed()
 
     @objc.python_method
     def schedule_step(self, delay: float, step: Any) -> Any:
@@ -1756,8 +1768,8 @@ class AppController(NSObject):
             popup.setAccessibilityLabel_(title)
             if key == "auto_complete_speed":
                 popup.setToolTip_(
-                    "Medium and Slow show each cell being solved. Press Auto Complete again to "
-                    "finish the rest quickly."
+                    "Fast, Medium, and Slow show each cell being solved. Press Auto Complete "
+                    "again to speed up the run one step; from Fast it fills the rest at once."
                 )
             content.addSubview_(popup)
             self.settings_controls[key] = popup
@@ -1928,10 +1940,11 @@ class AppController(NSObject):
             "The mark must match the solution; wrong marks are skipped. It repeats as new lone "
             "marks appear, finishing one digit before moving to the next. The entire cascade "
             "is one undo action. "
-            "With Auto Complete set to Medium or Slow in Settings, the digit becomes active, "
-            "the selection walks to each cell, highlights the box, row, or column where its "
-            "mark stands alone, and fills it after a pause; "
-            "each cell is its own undo action. Press Auto Complete again to finish quickly. "
+            "With Auto Complete set to Fast, Medium, or Slow in Settings, the digit becomes "
+            "active, the selection walks to each cell, highlights the box, row, or column "
+            "where its mark stands alone, and fills it after a pause; "
+            "each cell is its own undo action. Press Auto Complete again to speed up one step "
+            "(Slow, Medium, Fast, then Instant, which fills the rest at once). "
             "Manual candidate entry is otherwise preserved, with optional peer cleanup.\n\n"
             "The timer stops while paused, minimized, or outside the app.",
         ).runModal()

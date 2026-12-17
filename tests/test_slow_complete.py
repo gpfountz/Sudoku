@@ -8,7 +8,7 @@ from collections.abc import Callable
 
 from sudoku.engine import candidates
 from sudoku.model import Game, Puzzle
-from sudoku.slow_complete import PACES, Pace, SlowAutoComplete
+from sudoku.slow_complete import PACES, Pace, SlowAutoComplete, faster_speed
 
 PACE: Pace = Pace(digit=0.4, move_step=0.1, reason=0.3, placed=0.2)
 
@@ -198,3 +198,39 @@ def test_slow_pauses_longer_than_medium_at_every_step() -> None:
     assert (medium.digit, medium.reason, medium.placed) == (0.5, 1.0, 0.7)
     assert (slow.digit, slow.reason, slow.placed) == (1.5, 1.75, 1.25)
     assert medium.move_step == slow.move_step
+
+
+def test_fast_is_about_twice_as_quick_as_medium() -> None:
+    """Fast animates each step in roughly half Medium's time; Instant has no animation."""
+    fast: Pace = PACES["Fast"]
+    medium: Pace = PACES["Medium"]
+    assert (fast.digit, fast.move_step, fast.reason, fast.placed) == (0.25, 0.05, 0.5, 0.35)
+    for name in ("digit", "move_step", "reason", "placed"):
+        assert getattr(fast, name) < getattr(medium, name)
+    assert "Instant" not in PACES
+
+
+def test_each_step_up_moves_one_speed_toward_instant() -> None:
+    """Slow steps to Medium, Medium to Fast, Fast to Instant, and Instant stays put."""
+    assert faster_speed("Slow") == "Medium"
+    assert faster_speed("Medium") == "Fast"
+    assert faster_speed("Fast") == "Instant"
+    assert faster_speed("Instant") == "Instant"
+
+
+def test_changing_pace_restarts_the_current_wait_at_the_new_length(game: Game) -> None:
+    """A mid-run speed-up shortens the step already waiting, not only the ones after it."""
+    board: Game = blank_game(game)
+    board.selected = 0
+    harness: Harness = Harness(board)
+    assert harness.run.start()
+    harness.tick()
+    waiting: Pending = harness.queue[-1]
+    assert waiting.delay == PACE.digit
+    quicker: Pace = Pace(digit=0.01, move_step=0.01, reason=0.02, placed=0.03)
+    harness.run.change_pace(quicker)
+    assert waiting.cancelled
+    assert harness.queue[-1].delay == quicker.digit
+    delays: list[float] = harness.run_to_end()
+    assert board.complete and harness.finished == 1
+    assert PACE.reason not in delays and quicker.reason in delays

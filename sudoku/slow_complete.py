@@ -6,9 +6,9 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
-from sudoku.model import Game
+from sudoku.model import AUTO_COMPLETE_SPEEDS, Game
 
 
 @dataclass(frozen=True)
@@ -22,9 +22,19 @@ class Pace:
 
 
 PACES: dict[str, Pace] = {
+    "Fast": Pace(digit=0.25, move_step=0.05, reason=0.5, placed=0.35),
     "Medium": Pace(digit=0.5, move_step=0.09, reason=1.0, placed=0.7),
     "Slow": Pace(digit=1.5, move_step=0.09, reason=1.75, placed=1.25),
 }
+
+
+def faster_speed(speed: str) -> str:
+    """Return the next quicker Auto Complete speed; Instant is already the quickest."""
+    position: int = AUTO_COMPLETE_SPEEDS.index(speed) if speed in AUTO_COMPLETE_SPEEDS else 0
+    return AUTO_COMPLETE_SPEEDS[max(position - 1, 0)]
+
+
+Stage = Literal["digit", "move_step", "reason", "placed"]
 
 
 class Cancellable(Protocol):
@@ -69,6 +79,8 @@ class SlowAutoComplete:
         self.target: tuple[int, int] | None = None
         self.reason: frozenset[int] = frozenset()
         self.pending: Cancellable | None = None
+        self.pending_step: Callable[[], None] | None = None
+        self.pending_stage: Stage | None = None
         self.expected: tuple[int, ...] = ()
         self.active: bool = False
         self.completed: int = 0
@@ -79,14 +91,16 @@ class SlowAutoComplete:
             return False
         self.active = True
         self.expected = tuple(self.game.values)
-        self.later(0.0, self.advance)
+        self.later(None, self.advance)
         return True
 
-    def later(self, delay: float, step: Callable[[], None]) -> None:
-        """Run one step after a delay, unless the board changed in the meantime."""
+    def later(self, stage: Stage | None, step: Callable[[], None]) -> None:
+        """Run one step after the pace's delay for ``stage`` (none: at once), if still valid."""
 
         def guarded() -> None:
             self.pending = None
+            self.pending_step = None
+            self.pending_stage = None
             if not self.active:
                 return
             if not self.still_valid():
@@ -94,7 +108,19 @@ class SlowAutoComplete:
                 return
             step()
 
+        delay: float = getattr(self.pace, stage) if stage is not None else 0.0
+        self.pending_step = step
+        self.pending_stage = stage
         self.pending = self.schedule(delay, guarded)
+
+    def change_pace(self, pace: Pace) -> None:
+        """Switch to another pace mid-run, restarting the current wait at the new length."""
+        self.pace = pace
+        step: Callable[[], None] | None = self.pending_step
+        if not self.active or self.pending is None or step is None:
+            return
+        self.pending.cancel()
+        self.later(self.pending_stage, step)
 
     def still_valid(self) -> bool:
         """Confirm the run still owns the board it started on."""
@@ -118,7 +144,7 @@ class SlowAutoComplete:
             return
         self.game.active_digit = self.target[1]
         self.show(frozenset())
-        self.later(self.pace.digit, self.move)
+        self.later("digit", self.move)
 
     def move(self) -> None:
         """Walk the selection one cell at a time toward the target."""
@@ -128,7 +154,7 @@ class SlowAutoComplete:
         if selected == index:
             self.reason = self.game.auto_complete_reason(*self.target)
             self.show(self.reason)
-            self.later(self.pace.reason, self.place)
+            self.later("reason", self.place)
             return
         row, column = divmod(selected, 9)
         target_row, target_column = divmod(index, 9)
@@ -136,7 +162,7 @@ class SlowAutoComplete:
         column += (target_column > column) - (target_column < column)
         self.game.selected = row * 9 + column
         self.show(frozenset())
-        self.later(self.pace.move_step, self.move)
+        self.later("move_step", self.move)
 
     def place(self) -> None:
         """Fill the target cell, then hold the result on screen briefly."""
@@ -151,13 +177,15 @@ class SlowAutoComplete:
             return
         self.placed_callback()
         self.show(self.reason)
-        self.later(self.pace.placed, self.advance)
+        self.later("placed", self.advance)
 
     def stop(self) -> None:
         """End the run, withdraw any pending step, and clear the highlight."""
         if self.pending is not None:
             self.pending.cancel()
             self.pending = None
+        self.pending_step = None
+        self.pending_stage = None
         was_active: bool = self.active
         self.active = False
         self.target = None

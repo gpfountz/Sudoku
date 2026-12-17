@@ -46,6 +46,7 @@ from sudoku.legal import COPYRIGHT_NOTICE, license_text, third_party_text
 from sudoku.model import LEVELS, Game, Preferences, Puzzle, Snapshot
 from sudoku.player import PuzzleChoice
 from sudoku.puzzle_import import ValidatedImport
+from sudoku.slow_complete import PACES
 from sudoku.storage import Store, game_data
 from sudoku.theme import DEFAULT_THEME, THEMES, WARM_PAPER_THEME, theme_for_name
 from sudoku.theme_names import THEME_NAMES
@@ -3452,10 +3453,10 @@ def test_digit_tiles_have_gaps_between_actual_frames(
             assert not AK.NSIntersectsRect(AK.NSInsetRect(frame, -1, -1), other)
 
 
-def test_slow_auto_complete_animates_on_timers_and_second_press_finishes(
+def test_slow_auto_complete_animates_on_timers_and_presses_step_up_to_instant(
     native_controller: Any,
 ) -> None:
-    """Slow mode highlights a reason between run-loop timers; a second press fills the rest."""
+    """Slow mode highlights a reason between timers; each press speeds up until Instant fills."""
     controller: Any = native_controller
     controller.active_daily_date = None
     controller.daily_games = {}
@@ -3484,8 +3485,15 @@ def test_slow_auto_complete_animates_on_timers_and_second_press_finishes(
         assert controller.auto_complete_focus
         assert game.selected in controller.auto_complete_focus
         controller.board.display()
+        for speed in ("Medium", "Fast"):
+            controller.autoComplete_(None)
+            assert controller.slow_auto_complete is run and run.active
+            assert controller.slow_auto_complete_speed == speed
+            assert run.pace == PACES[speed]
+            assert not game.complete
         controller.autoComplete_(None)
         assert game.complete
+        assert controller.preferences.auto_complete_speed == "Slow"
         assert controller.slow_auto_complete is None
         assert controller.auto_complete_focus == frozenset()
         controller.show_completion.assert_called_once()
