@@ -7,7 +7,7 @@ hashes, and the native libraries present in the reviewed macOS wheels.
 
 Python: Python Software Foundation license and historical notices.
 PyObjC 13.1 (core, Cocoa, Quartz, Vision, CoreML): MIT license.
-NumPy 2.5.5: BSD and additional licenses reproduced in the wheel notices.
+NumPy 2.6.0: BSD and additional licenses reproduced in the wheel notices.
 OpenCV Python wrapper: MIT; OpenCV and embedded components: see the full
 upstream LICENSE-3RD-PARTY text, including Apache, BSD, GPL and LGPL notices.
 Setuptools 84.2.1 and its vendored helpers: MIT and additional bundled notices.

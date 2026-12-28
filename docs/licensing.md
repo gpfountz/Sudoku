@@ -48,7 +48,7 @@ obligation has been fulfilled.
 
 ## Dependency and notice maintenance
 
-The current inventory records CPython 3.14.6, PyObjC 13.1, NumPy 2.5.5,
+The current inventory records CPython 3.14.6, PyObjC 13.1, NumPy 2.6.0,
 opencv-python-headless 5.1.0.95, py2app 0.28.10, and setuptools 84.2.1. It includes the wheel-supplied license
 texts, upstream PyObjC notices omitted from the core, Vision, and CoreML wheels, and SHA-256
 hashes of OpenCV's bundled native libraries. Source development supports the project's declared Python range.
@@ -65,6 +65,10 @@ The [October 31 dependency review](dependency-review-2026-10-31.md) records the 
 migration, development-tool updates, and refreshed notice and compatibility checks.
 The [November 19 dependency review](dependency-review-2026-11-19.md) records the OpenCV 5.1
 native-payload re-audit, NumPy and tooling updates, and refreshed notices.
+The [December 28 dependency review](dependency-review-2026-12-28.md) records the NumPy 2.6.0
+notice changes. The reviewed NumPy wheels are the macOS 14 and newer builds, which use Apple's
+Accelerate framework and bundle no native libraries. The wheels for older macOS targets bundle
+OpenBLAS, are not reviewed, and fail the native-library check.
 
 On October 19, 2026, the installed Homebrew CPython 3.14.8 (`3.14.8_2`) root `LICENSE` and
 standard-library `LICENSE.txt` both matched the recorded Python 3.14.6 notice exactly, with SHA-256
