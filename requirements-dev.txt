@@ -6,7 +6,7 @@ pyobjc-framework-Vision==13.1
 pyobjc-framework-Quartz==13.1
 pyobjc-framework-CoreML==13.1
 opencv-python-headless==5.1.0.95
-numpy==2.5.5
+numpy==2.6.0
 py2app==0.28.10
 setuptools==84.2.1
 pip==26.3.1

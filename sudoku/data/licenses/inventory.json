@@ -6,7 +6,7 @@
     "pyobjc-framework-CoreML": "13.1",
     "pyobjc-framework-Quartz": "13.1",
     "pyobjc-framework-Vision": "13.1",
-    "numpy": "2.5.5",
+    "numpy": "2.6.0",
     "opencv-python-headless": "5.1.0.95",
     "py2app": "0.28.10",
     "setuptools": "84.2.1"
@@ -29,87 +29,82 @@
     },
     {
       "file": "numpy--licenses--LICENSE.txt.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/LICENSE.txt",
-      "sha256": "853f260937a63b0db91c5c9ea99a5c3bbe82e88834ada124a7415502403d1600"
-    },
-    {
-      "file": "numpy--licenses--numpy--_core--include--numpy--libdivide--LICENSE.txt.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/_core/include/numpy/libdivide/LICENSE.txt",
-      "sha256": "fbc539f47d0cf83bc61378080fb873d5c14630126cacbfe754035c3926daa5ec"
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/LICENSE.txt",
+      "sha256": "a71740d1db015fd7e9d03304554231e47d5bd4712d7e9d43c14164219828db20"
     },
     {
       "file": "numpy--licenses--numpy--_core--src--common--pythoncapi-compat--COPYING.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/_core/src/common/pythoncapi-compat/COPYING",
       "sha256": "3f2c1ffa76383a55ae0aac01c9737cd70050dff63e1f026694fbe9d662573c98"
     },
     {
       "file": "numpy--licenses--numpy--_core--src--highway--LICENSE.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/_core/src/highway/LICENSE",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/_core/src/highway/LICENSE",
       "sha256": "e340270d4f64384569a91d546acb5b094d69ce47f0c015db77abb74dc6f815af"
     },
     {
       "file": "numpy--licenses--numpy--_core--src--multiarray--dragon4_LICENSE.txt.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/_core/src/multiarray/dragon4_LICENSE.txt",
       "sha256": "f7b14309e5f54e5022b26448eefd419988ada2aec01d3c1162d84a0ea8f21f2c"
     },
     {
       "file": "numpy--licenses--numpy--_core--src--npysort--x86-simd-sort--LICENSE.md.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/_core/src/npysort/x86-simd-sort/LICENSE.md",
       "sha256": "211e7d737d6179a08f791ebb0a99897ce7cd2457410c542876d125576edfe910"
     },
     {
       "file": "numpy--licenses--numpy--_core--src--umath--svml--LICENSE.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/_core/src/umath/svml/LICENSE",
       "sha256": "c17011467b4fe6e20fbfbeda4df09e58c2bca5480a063e55735a4000a379aad9"
     },
     {
       "file": "numpy--licenses--numpy--fft--pocketfft--LICENSE.md.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/fft/pocketfft/LICENSE.md",
       "sha256": "a85ca13fdf90160b64a0698215868c13b74d835ad0a4e2ba44713b8c5058a056"
     },
     {
       "file": "numpy--licenses--numpy--linalg--lapack_lite--LICENSE.txt.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/linalg/lapack_lite/LICENSE.txt",
       "sha256": "a14cc25e10d40a3aa705b7de2fb764a6535d8ee9b2db4e1724900585457dfd55"
     },
     {
       "file": "numpy--licenses--numpy--ma--LICENSE.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/ma/LICENSE",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/ma/LICENSE",
       "sha256": "05f3b88351988ecfad10abe92c0c50e5875c6452d5009a0084cc291551ffcca6"
     },
     {
       "file": "numpy--licenses--numpy--random--LICENSE.md.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/random/LICENSE.md",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/random/LICENSE.md",
       "sha256": "103166b62b80443afb9eb3488e052ea06be0cff566b908f199e561fde49af19f"
     },
     {
       "file": "numpy--licenses--numpy--random--src--distributions--LICENSE.md.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/random/src/distributions/LICENSE.md",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/random/src/distributions/LICENSE.md",
       "sha256": "469778be8f33d54e1bcaab28c281cc472916d2d273f835e55bc487d30503face"
     },
     {
       "file": "numpy--licenses--numpy--random--src--mt19937--LICENSE.md.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/random/src/mt19937/LICENSE.md",
       "sha256": "0e111337b25494a773106695f0e799f642b8567aaacca4f116a74a8177179156"
     },
     {
       "file": "numpy--licenses--numpy--random--src--pcg64--LICENSE.md.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/random/src/pcg64/LICENSE.md",
       "sha256": "e7d4f4fb20358f314210a892ae17351e04993813646f697ec387385ca2a36918"
     },
     {
       "file": "numpy--licenses--numpy--random--src--philox--LICENSE.md.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/random/src/philox/LICENSE.md",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/random/src/philox/LICENSE.md",
       "sha256": "6f5828a57223d4cc7f8ea505a2623e7b978b242752c1515e355f46ba2cec1800"
     },
     {
       "file": "numpy--licenses--numpy--random--src--sfc64--LICENSE.md.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/random/src/sfc64/LICENSE.md",
       "sha256": "9d4098846018319cd68e228ee6220361787f73bccbf00237a85e4fc9621b998f"
     },
     {
       "file": "numpy--licenses--numpy--random--src--splitmix64--LICENSE.md.txt",
-      "origin": "numpy 2.5.5 wheel: numpy-2.5.5.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md",
+      "origin": "numpy 2.6.0 wheel: numpy-2.6.0.dist-info/licenses/numpy/random/src/splitmix64/LICENSE.md",
       "sha256": "268b0ca06759d31ea3ca68dd35f20e877916e927b1c2a835e4592a3c4354b1f9"
     },
     {
