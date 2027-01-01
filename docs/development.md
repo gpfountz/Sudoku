@@ -248,9 +248,11 @@ See the [licensing guide](licensing.md#publishing-a-standalone-app) before publi
 the current OpenCV wheel has an unresolved native-library provenance issue. A successful local
 build or installation does not clear that release requirement.
 
-[`scripts/build_and_deploy.sh`](../scripts/build_and_deploy.sh) first runs `git switch main` and
-`git pull --ff-only`, so it always builds the latest `main`. It stops without switching if tracked
-files have uncommitted changes; commit or stash them first. It then installs the pinned dependencies
+[`scripts/build_and_deploy.sh`](../scripts/build_and_deploy.sh) builds the latest `main`.
+It stops first if tracked files have uncommitted changes; commit or stash them. If you are on another
+branch, it asks whether to switch to `main`: `y` switches, and `n` deploys the current branch, for
+example for longer testing. It then runs `git pull --ff-only` (skipped for a branch that tracks no
+remote branch), and for a branch deployment prints the branch and version. It then installs the pinned dependencies
 from `requirements-dev.txt` into this checkout's `.venv` and verifies their versions and license
 notices before building, so dependency updates are automatic.
 An installation or license-check failure stops deployment before changing the installed app.
