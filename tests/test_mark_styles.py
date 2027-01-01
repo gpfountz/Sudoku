@@ -7,7 +7,7 @@
 import pytest
 
 from sudoku.hints import candidate_review
-from sudoku.mark_layout import MarkSpot, center_spots, corner_spots
+from sudoku.mark_layout import MARK_SIZE, PITCH, MarkSpot, center_spots, corner_spots
 from sudoku.model import MARK_STYLES, Game, Preferences, Puzzle, Snapshot
 from sudoku.storage import game_data, game_from_data
 
@@ -161,21 +161,33 @@ def test_corner_marks_read_in_order() -> None:
         assert [spot.digit for spot in spots] == list(range(1, count + 1))
 
 
+def test_long_center_lists_use_two_balanced_lines() -> None:
+    """Five center marks share one line; more split evenly, wherever corner marks are."""
+    for count in range(1, 10):
+        rows: list[float] = [spot.y for spot in center_spots(range(1, count + 1))]
+        if count <= 5:
+            assert set(rows) == {0.5}
+        else:
+            top, bottom = rows.count(min(rows)), rows.count(max(rows))
+            assert top + bottom == count and 0 <= top - bottom <= 1
+            assert min(rows) + max(rows) == pytest.approx(1)
+
+
 def test_marks_never_overlap_or_leave_the_cell() -> None:
     """Every mix of corner and center counts keeps its digits apart and inside the cell."""
     for corners in range(10):
         for centers in range(10):
             spots: list[MarkSpot] = corner_spots(range(1, corners + 1)) + center_spots(
-                range(1, centers + 1), bool(corners)
+                range(1, centers + 1)
             )
             assert len(spots) == corners + centers
             for position, spot in enumerate(spots):
-                half: float = spot.width / 2
+                half: float = PITCH / 2
                 # Digit ink is about three quarters of the font size tall.
-                tall: float = spot.size * 0.375
+                tall: float = MARK_SIZE * 0.375
                 assert half <= spot.x <= 1 - half and tall <= spot.y <= 1 - tall
                 for other in spots[:position]:
                     assert (
-                        abs(spot.x - other.x) >= half + other.width / 2 - 1e-9
-                        or abs(spot.y - other.y) >= tall + other.size * 0.375 - 1e-9
+                        abs(spot.x - other.x) >= PITCH - 1e-9
+                        or abs(spot.y - other.y) >= 2 * tall - 1e-9
                     )

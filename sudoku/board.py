@@ -16,7 +16,7 @@ from Foundation import NSDictionary, NSMakeRect, NSPoint, NSString
 from sudoku.context_menu import CellContextMenu
 from sudoku.engine import PEERS, cell_name
 from sudoku.hint_types import HintLink, HintNode
-from sudoku.mark_layout import MarkSpot, center_spots, corner_spots
+from sudoku.mark_layout import MARK_SIZE, PITCH, MarkSpot, center_spots, corner_spots
 from sudoku.model import Game, Preferences
 from sudoku.theme import Theme
 
@@ -51,10 +51,10 @@ class CandidateLayout:
         return NSMakeRect(center_x - side / 2, center_y - side / 2, side, side)
 
 
-@lru_cache(maxsize=128)
-def candidate_layout(cell_size: float, fraction: float = 0.25) -> CandidateLayout:
+@lru_cache(maxsize=16)
+def candidate_layout(cell_size: float) -> CandidateLayout:
     """Measure bold digit ink once per cell size without retaining unbounded resize history."""
-    size: float = cell_size * fraction
+    size: float = cell_size * MARK_SIZE
     font: Any = AK.NSFont.systemFontOfSize_weight_(size, AK.NSFontWeightBold)
     storage: Any = AK.NSTextStorage.alloc().initWithString_attributes_(
         "123456789", {AK.NSFontAttributeName: font}
@@ -75,8 +75,9 @@ def candidate_layout(cell_size: float, fraction: float = 0.25) -> CandidateLayou
 
 def spot_rect(cell: Any, spot: MarkSpot) -> Any:
     """Convert a mark's fractional position into a rectangle around its digit."""
-    width: float = spot.width * cell.size.width
-    height: float = spot.size * cell.size.height
+    width: float = PITCH * cell.size.width
+    # Slightly shorter than the font, so highlights in neighboring rows stay apart.
+    height: float = MARK_SIZE * 0.94 * cell.size.height
     return NSMakeRect(
         cell.origin.x + spot.x * cell.size.width - width / 2,
         cell.origin.y + spot.y * cell.size.height - height / 2,
@@ -237,7 +238,7 @@ class SudokuBoard(AK.NSView):
             return None
         corners: set[int] = game.corners[index] if game.shows_corners else set()
         notes: set[int] = game.notes[index] if game.shows_notes else set()
-        return corner_spots(corners) + center_spots(notes, bool(corners))
+        return corner_spots(corners) + center_spots(notes)
 
     @objc.python_method
     def hint_node_rect(self, node: HintNode, layout: CandidateLayout, scale: float) -> Any:
@@ -537,8 +538,8 @@ class SudokuBoard(AK.NSView):
                 ).fill()
                 if theme.high_contrast:
                     self.draw_match_outline(highlight, scale, candidate=True)
+        layout: CandidateLayout = candidate_layout(cell.size.width)
         for spot in spots:
-            layout: CandidateLayout = candidate_layout(cell.size.width, spot.size)
             self.draw_text(
                 str(spot.digit),
                 spot_rect(cell, spot),

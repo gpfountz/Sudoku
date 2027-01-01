@@ -69,6 +69,8 @@ and `7 8 9` on the bottom.
 | **Center** | Digits bunched in the middle, such as 47 | What the cell can be |
 | **Combined** | Corner and center marks in the same cell | Both |
 
+Marks are the same size in every style. Six or more center marks split into two centered lines.
+
 Fixed Grid and Center show the same marks, so switching between them only changes their appearance.
 Corner marks are kept separately. Marks that the current style does not show stay saved and return
 when you switch back; entering an answer still removes its digit from hidden marks.
