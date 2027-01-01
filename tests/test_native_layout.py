@@ -1420,10 +1420,18 @@ def discard_menu_test_input(application: Any) -> None:
     application.discardEventsMatchingMask_beforeEvent_(input_mask, None)
 
 
-def wait_for_native_state(application: Any, ready: Callable[[], bool]) -> bool:
-    """Dispatch normal AppKit events until a focus transition completes or times out."""
-    deadline: float = time.monotonic() + 3
-    while not ready() and time.monotonic() < deadline:
+def wait_for_native_state(application: Any, ready: Callable[[], bool], settle: float = 0) -> bool:
+    """Dispatch AppKit events until a focus state has held for the settle time, or time out."""
+    now: float = time.monotonic()
+    deadline: float = now + 3
+    ready_since: float | None = None
+    while now < deadline:
+        if not ready():
+            ready_since = None
+        elif ready_since is None:
+            ready_since = now
+        if ready_since is not None and now - ready_since >= settle:
+            return True
         event: Any = application.nextEventMatchingMask_untilDate_inMode_dequeue_(
             AK.NSEventMaskAny,
             NSDate.dateWithTimeIntervalSinceNow_(0.02),
@@ -1433,7 +1441,8 @@ def wait_for_native_state(application: Any, ready: Callable[[], bool]) -> bool:
         if event is not None:
             application.sendEvent_(event)
         application.updateWindows()
-    return ready()
+        now = time.monotonic()
+    return settle == 0 and ready()
 
 
 @pytest.mark.parametrize("input_method", ["keyboard", "mouse"])
@@ -1555,6 +1564,7 @@ def test_themed_dropdown_keeps_native_menu_selection(
             assert wait_for_native_state(
                 application,
                 lambda: bool(application.isHidden() and not application.isActive()),
+                settle=0.3,  # macOS can hand focus to the next app twice after hiding this one.
             ), "Could not establish an inactive app for the menu focus regression"
             application.unhideWithoutActivation()
             assert not application.isActive()
@@ -1564,6 +1574,7 @@ def test_themed_dropdown_keeps_native_menu_selection(
         focused: bool = wait_for_native_state(
             application,
             lambda: bool(application.isActive() and controller.settings_window.isKeyWindow()),
+            settle=0.3,  # Losing focus right after opening would close the menu.
         )
         event_state["pre_menu_application_active"] = bool(application.isActive())
         event_state["pre_menu_settings_key"] = bool(controller.settings_window.isKeyWindow())
@@ -1819,6 +1830,38 @@ def test_header_level_is_read_only_for_catalog_and_completed_games(
     controller.refresh()
     assert controller.controls["import_level"].isHidden()
     assert controller.game.puzzle.level in controller.controls["subtitle"].stringValue()
+
+
+@pytest.mark.parametrize("size", [(1100, 800), (400, 600)])
+def test_title_tooltip_covers_only_the_header_text(
+    native_controller: Any, size: tuple[int, int]
+) -> None:
+    """Keep game information off the empty header space beside the title and subtitle."""
+    controller: Any = native_controller
+    controller.active_daily_date = None
+    controller.daily_games = {}
+    controller.store = Mock()
+    controller.current_hint = None
+    controller.hint_stage = 0
+    controller.save_problem = ""
+    controller.window.setContentSize_(size)
+    controller.refresh()
+    controller.window.contentView().layoutSubtreeIfNeeded()
+    text: str = controller.controls["subtitle"].stringValue()
+    assert text
+    for key in ("title", "subtitle"):
+        label: Any = controller.controls[key]
+        view: Any = controller.adaptive_layout.title_tooltips[key]
+        text_width: float = label.cell().cellSizeForBounds_(label.bounds()).width
+        assert label.toolTip() is None
+        assert view.toolTip() == text
+        assert view.superview() == label
+        assert view.frame().size.width == pytest.approx(
+            min(text_width, label.bounds().size.width), abs=1
+        )
+        assert view.frame().size.height == pytest.approx(label.bounds().size.height, abs=1)
+        if size[0] == 1100:
+            assert view.frame().size.width < label.bounds().size.width / 2
 
 
 def test_completion_overlay_runs_during_native_alert(
