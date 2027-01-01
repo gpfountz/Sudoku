@@ -1831,6 +1831,38 @@ def test_header_level_is_read_only_for_catalog_and_completed_games(
     assert controller.game.puzzle.level in controller.controls["subtitle"].stringValue()
 
 
+@pytest.mark.parametrize("size", [(1100, 800), (400, 600)])
+def test_title_tooltip_covers_only_the_header_text(
+    native_controller: Any, size: tuple[int, int]
+) -> None:
+    """Keep game information off the empty header space beside the title and subtitle."""
+    controller: Any = native_controller
+    controller.active_daily_date = None
+    controller.daily_games = {}
+    controller.store = Mock()
+    controller.current_hint = None
+    controller.hint_stage = 0
+    controller.save_problem = ""
+    controller.window.setContentSize_(size)
+    controller.refresh()
+    controller.window.contentView().layoutSubtreeIfNeeded()
+    text: str = controller.controls["subtitle"].stringValue()
+    assert text
+    for key in ("title", "subtitle"):
+        label: Any = controller.controls[key]
+        view: Any = controller.adaptive_layout.title_tooltips[key]
+        text_width: float = label.cell().cellSizeForBounds_(label.bounds()).width
+        assert label.toolTip() is None
+        assert view.toolTip() == text
+        assert view.superview() == label
+        assert view.frame().size.width == pytest.approx(
+            min(text_width, label.bounds().size.width), abs=1
+        )
+        assert view.frame().size.height == pytest.approx(label.bounds().size.height, abs=1)
+        if size[0] == 1100:
+            assert view.frame().size.width < label.bounds().size.width / 2
+
+
 def test_completion_overlay_runs_during_native_alert(
     native_controller: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
