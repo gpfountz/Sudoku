@@ -4,6 +4,7 @@
 
 """Game state, preferences, reversible edits, and candidate painting."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -468,6 +469,17 @@ class Game:
             completed += 1
         self._record(before)
         return completed
+
+    def clear_marks(self, cells: Iterable[int], digits: Iterable[int]) -> bool:
+        """Remove digits from every mark in the given cells as one edit."""
+        if not self.can_edit_board:
+            return False
+        before: Snapshot = self.snapshot()
+        cleared: set[int] = set(digits)
+        for cell in cells:
+            self.notes[cell] -= cleared
+            self.corners[cell] -= cleared
+        return self._record(before)
 
     def eliminate(self, removals: tuple[tuple[int, int], ...]) -> bool:
         """Apply verified hint exclusions and show remaining candidates in affected cells."""

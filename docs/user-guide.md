@@ -80,6 +80,19 @@ between Corner and Center, including for dragging in Answers mode, and **N** swi
 and the type used last. The right-click menu lists Corner and Center separately, and **Erase** clears
 both. While a hint marks digits in a cell, that cell temporarily uses the fixed grid.
 
+#### Clearing around a pair or triple
+
+When two cells in a row, column, or box are both marked 47, or three cells use only three digits
+between them, such as 47, 49, and 79, right-click one of them. The menu offers, for example, **Clear
+4 and 7 from the rest of row 8**. Cells that share both a row (or column) and a box clear both at
+once, and a cell in several pairs or triples lists a command for each. The command removes those
+digits from corner and center marks in the other cells, leaves the pair or triple alone, and is one
+undo action.
+
+The command trusts your marks without checking the solution, so a wrong pair clears the wrong digits.
+It appears only when there is something to clear. Corner marks never form a pair or triple, because
+they do not list everything a cell can be, so the command is not available in the Corner style.
+
 #### Filling and completing
 
 Candidate entry is manual. By default, an answer removes matching notes from its peers; this can

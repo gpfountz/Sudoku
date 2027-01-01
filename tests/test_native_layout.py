@@ -3680,3 +3680,23 @@ def test_mark_highlights_match_the_fixed_grid(native_controller: Any, style: str
     assert grid > 0
     assert styled >= grid * 0.95
     assert highlighted(style, 31) == highlighted(style, 21) == 0
+
+
+def test_cell_menu_clears_around_a_pair(native_controller: Any) -> None:
+    """The menu names the pair's row and box, clears both mark types, and undoes at once."""
+    controller: Any = combined_controller(native_controller)
+    game: Game = controller.game
+    game.notes[3] = {4, 7}
+    game.notes[4] = {4, 7}
+    game.notes[8] = {4, 5}
+    game.corners[13] = {7, 9}
+    before: Snapshot = game.snapshot()
+    context: Any = CellContextMenu.alloc().init()
+    context.configure(controller.board, 3)
+    item: Any = context.build_menu().itemArray()[-1]
+    assert item.title() == "Clear 4 and 7 from the rest of row 1 and box 2"
+    assert item.isEnabled()
+    context.clearLocked_(item)
+    assert game.notes[8] == {5} and game.corners[13] == {9}
+    assert game.notes[3] == game.notes[4] == {4, 7}
+    assert game.undo() and game.snapshot() == before
