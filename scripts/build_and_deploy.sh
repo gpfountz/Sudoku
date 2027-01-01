@@ -8,16 +8,44 @@ set -euo pipefail
 
 project_dir="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
 
-# Always build from an up-to-date main. Refuse to switch with uncommitted changes, then
-# restart from the pulled copy so Bash never keeps reading a script that the pull replaced.
+# Build from an up-to-date main, or from the current branch if the user declines to switch.
+# Refuse to continue with uncommitted changes, then restart from the updated copy so
+# Bash never keeps reading a script that the pull replaced.
 if [[ "${SUDOKU_DEPLOY_SYNCED:-}" != 1 ]]; then
     cd "$project_dir"
     if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
-        printf 'Commit or stash your changes before deploying; the build uses main.\n' >&2
+        printf 'Commit or stash your changes before deploying.\n' >&2
         exit 1
     fi
-    git switch main
-    git pull --ff-only
+    branch="$(git branch --show-current)"
+    switch_to_main=y
+    if [[ "$branch" != main ]]; then
+        switch_to_main=""
+        while [[ "$switch_to_main" != [yn] ]]; do
+            printf 'You are on %s, not main. Switch to main? (y = deploy main, n = deploy %s) ' \
+                "${branch:-a detached commit}" "${branch:-this commit}"
+            if ! read -r switch_to_main; then
+                printf '\nNo answer; nothing was deployed.\n' >&2
+                exit 1
+            fi
+            case "$switch_to_main" in
+                [Yy] | [Yy][Ee][Ss]) switch_to_main=y ;;
+                [Nn] | [Nn][Oo]) switch_to_main=n ;;
+            esac
+        done
+    fi
+    if [[ "$switch_to_main" == y ]]; then
+        git switch main
+        git pull --ff-only
+    else
+        if git config --get "branch.$branch.remote" > /dev/null; then
+            git pull --ff-only
+        else
+            printf 'No remote branch is tracked; building the local commits.\n'
+        fi
+        printf 'Deploying %s, version %s.\n' "${branch:-a detached commit}" \
+            "$(sed -n 's/^APP_VERSION.*"\(.*\)"$/\1/p' sudoku/version.py)"
+    fi
     SUDOKU_DEPLOY_SYNCED=1 exec "$project_dir/scripts/build_and_deploy.sh" "$@"
 fi
 
