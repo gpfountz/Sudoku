@@ -3630,6 +3630,19 @@ def test_tight_highlights_keep_their_height_and_spare_neighbors(cell_size: float
         assert AK.NSContainsRect(cell, spot_highlight_rect(cell, position, scale))
 
 
+def test_corner_marks_share_the_fixed_grid_positions(native_controller: Any) -> None:
+    """Six corner marks sit exactly where the grid puts its top and bottom rows."""
+    controller: Any = combined_controller(native_controller)
+    board: Any = controller.board
+    controller.game.corners[1] = {1, 2, 3, 7, 8, 9}
+    cell: Any = board.cell_rect(1)
+    layout: CandidateLayout = candidate_layout(cell.size.width)
+    for spot in board.mark_spots(1, set()):
+        grid: Any = layout.digit_rect(cell, spot.digit)
+        assert cell.origin.x + spot.x * cell.size.width == pytest.approx(AK.NSMidX(grid))
+        assert cell.origin.y + spot.y * cell.size.height == pytest.approx(AK.NSMidY(grid))
+
+
 @pytest.mark.parametrize("style", ["Corner", "Center", "Combined"])
 def test_mark_highlights_match_the_fixed_grid(native_controller: Any, style: str) -> None:
     """A highlighted mark fills about the same area in every style and stays in its cell."""
@@ -3665,6 +3678,5 @@ def test_mark_highlights_match_the_fixed_grid(native_controller: Any, style: str
     grid: int = highlighted("Fixed Grid", 30)
     styled: int = highlighted(style, 30)
     assert grid > 0
-    # Corner highlights are trimmed at the cell edge.
-    assert styled >= grid * (0.65 if style == "Corner" else 0.95)
+    assert styled >= grid * 0.95
     assert highlighted(style, 31) == highlighted(style, 21) == 0

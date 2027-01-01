@@ -179,6 +179,15 @@ def test_only_closely_spaced_rows_are_tight() -> None:
         assert {spot.tight for spot in corner_spots(digits)} == {count > 6}
 
 
+def test_corner_marks_move_out_only_for_two_center_lines() -> None:
+    """Corner marks keep the grid's edge spacing until the center needs a second line."""
+    for centers in range(10):
+        spots: list[MarkSpot] = corner_spots({2, 4, 6, 8}, centers, (0.22, 0.21))
+        assert all(min(spot.x, 1 - spot.x) == pytest.approx(0.22) for spot in spots)
+        expected: float = 0.21 if centers <= 5 else 0.135
+        assert all(min(spot.y, 1 - spot.y) == pytest.approx(expected) for spot in spots)
+
+
 def test_long_center_lists_use_two_balanced_lines() -> None:
     """Five center marks share one line; more split evenly, wherever corner marks are."""
     for count in range(1, 10):
@@ -195,7 +204,7 @@ def test_marks_never_overlap_or_leave_the_cell() -> None:
     """Every mix of corner and center counts keeps its digits apart and inside the cell."""
     for corners in range(10):
         for centers in range(10):
-            spots: list[MarkSpot] = corner_spots(range(1, corners + 1)) + center_spots(
+            spots: list[MarkSpot] = corner_spots(range(1, corners + 1), centers) + center_spots(
                 range(1, centers + 1)
             )
             assert len(spots) == corners + centers
