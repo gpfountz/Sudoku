@@ -272,6 +272,11 @@ class AdaptiveLayout:
         self.constraints["subtitle_height"] = fixed(c["subtitle"], "height", 20)
         for child in (c["title"], subtitle):
             fill_width(child, labels)
+        # The labels stretch across the header, so text-sized child views carry the tooltip.
+        self.title_tooltips: dict[str, Any] = {}
+        for key in ("title", "subtitle"):
+            self.title_tooltips[key] = AK.NSView.alloc().initWithFrame_(AK.NSZeroRect)
+            c[key].addSubview_(self.title_tooltips[key])
         self.compact_menu: Any = AK.NSPopUpButton.alloc().initWithFrame_pullsDown_(
             AK.NSZeroRect, True
         )
@@ -442,6 +447,16 @@ class AdaptiveLayout:
                 menu.addItem_(item)
         self.compact_menu.setMenu_(menu)
 
+    def update_title_tooltips(self) -> None:
+        """Show game information only over the visible title and subtitle text."""
+        text: str = self.controls["subtitle"].stringValue()
+        for key, view in self.title_tooltips.items():
+            label: Any = self.controls[key]
+            bounds: Any = label.bounds()
+            width: float = min(bounds.size.width, label.cell().cellSizeForBounds_(bounds).width)
+            view.setFrame_(AK.NSMakeRect(0, 0, width, bounds.size.height))
+            view.setToolTip_(text)
+
     def update(self) -> None:
         """Change arrangements only at thresholds; resize constraints continuously within them."""
         if self.updating:
@@ -475,7 +490,8 @@ class AdaptiveLayout:
                     label.cell().cellSizeForBounds_(AK.NSMakeRect(0, 0, label_width, 1000)).height
                 )
                 self.constraints[f"{key}_height"].setConstant_(max(20, min(36, height)))
-                label.setToolTip_(label.stringValue())
+                if key == "status":
+                    label.setToolTip_(label.stringValue())
             self.window.contentView().layoutSubtreeIfNeeded()
             viewport: Any = self.scroller.contentView().bounds()
             distance_from_top: float = max(
@@ -597,6 +613,7 @@ class AdaptiveLayout:
                 (0, max(0, document_height - viewport.size.height - scroll_offset))
             )
             self.scroller.reflectScrolledClipView_(self.scroller.contentView())
+            self.update_title_tooltips()
             self.window.invalidateCursorRectsForView_(self.board)
             self.board.setNeedsDisplay_(True)
         finally:
