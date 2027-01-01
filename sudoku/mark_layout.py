@@ -11,6 +11,9 @@ from dataclasses import dataclass
 MARK_SIZE: float = 0.25
 # The distance between neighboring digits in a row.
 PITCH: float = 0.175
+# Two or three center marks spread out, so a highlight does not reach the next digit.
+SPREAD_PITCH: float = 0.27
+SPREAD_LIMIT: int = 3
 ROW_LIMIT: int = 5
 # The four rows leave room for two lines of center marks between the corner marks.
 TOP_ROW: float = 0.135
@@ -34,10 +37,10 @@ class MarkSpot:
     y: float
 
 
-def row_spots(digits: list[int], y: float) -> list[MarkSpot]:
+def row_spots(digits: list[int], y: float, pitch: float = PITCH) -> list[MarkSpot]:
     """Center one row of up to five digits."""
-    start: float = 0.5 - (len(digits) - 1) * PITCH / 2
-    return [MarkSpot(digit, start + position * PITCH, y) for position, digit in enumerate(digits)]
+    start: float = 0.5 - (len(digits) - 1) * pitch / 2
+    return [MarkSpot(digit, start + position * pitch, y) for position, digit in enumerate(digits)]
 
 
 def corner_spots(digits: Iterable[int]) -> list[MarkSpot]:
@@ -60,6 +63,6 @@ def center_spots(digits: Iterable[int]) -> list[MarkSpot]:
     """Bunch marks in the middle, splitting evenly into two lines when one is too short."""
     ordered: list[int] = sorted(digits)
     if len(ordered) <= ROW_LIMIT:
-        return row_spots(ordered, 0.5)
+        return row_spots(ordered, 0.5, SPREAD_PITCH if len(ordered) <= SPREAD_LIMIT else PITCH)
     half: int = (len(ordered) + 1) // 2
     return row_spots(ordered[:half], CENTER_ROWS[0]) + row_spots(ordered[half:], CENTER_ROWS[1])

@@ -161,6 +161,16 @@ def test_corner_marks_read_in_order() -> None:
         assert [spot.digit for spot in spots] == list(range(1, count + 1))
 
 
+def test_short_center_lists_leave_room_for_a_highlight() -> None:
+    """Two or three center marks sit farther apart than longer lists."""
+    gaps: dict[int, float] = {
+        count: center_spots(range(1, count + 1))[1].x - center_spots(range(1, count + 1))[0].x
+        for count in (2, 3, 4, 5)
+    }
+    assert gaps[2] == pytest.approx(gaps[3]) == pytest.approx(0.27)
+    assert gaps[4] == pytest.approx(gaps[5]) == pytest.approx(PITCH)
+
+
 def test_long_center_lists_use_two_balanced_lines() -> None:
     """Five center marks share one line; more split evenly, wherever corner marks are."""
     for count in range(1, 10):

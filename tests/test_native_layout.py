@@ -3609,3 +3609,43 @@ def test_mark_settings_update_the_board(native_controller: Any) -> None:
         assert controller.game.corners[1] and not controller.game.notes[1]
     finally:
         controller.settings_window.close()
+
+
+@pytest.mark.parametrize("style", ["Corner", "Center", "Combined"])
+def test_mark_highlights_match_the_fixed_grid(native_controller: Any, style: str) -> None:
+    """A highlighted mark fills about the same area in every style and stays in its cell."""
+    controller: Any = combined_controller(native_controller)
+    board: Any = controller.board
+    game: Game = controller.game
+    game.selected = 80
+    game.active_digit = 5
+    controller.preferences.highlight_peers = False
+    controller.window.setContentSize_((1120, 820))
+
+    def highlighted(shown: str, cell: int) -> int:
+        """Count pixels in one cell that change when its digit becomes active."""
+        controller.preferences.mark_style = shown
+        captures: list[Any] = []
+        for active in (9, 5):
+            game.active_digit = active
+            controller.refresh()
+            bitmap: Any = board.bitmapImageRepForCachingDisplayInRect_(board.bounds())
+            board.cacheDisplayInRect_toBitmapImageRep_(board.bounds(), bitmap)
+            captures.append(bitmap)
+        ratio: float = captures[0].pixelsWide() / board.bounds().size.width
+        rect: Any = board.cell_rect(cell)
+        return sum(
+            not captures[0].colorAtX_y_(x, y).isEqual_(captures[1].colorAtX_y_(x, y))
+            for x in range(int(rect.origin.x * ratio), int(AK.NSMaxX(rect) * ratio))
+            for y in range(int(rect.origin.y * ratio), int(AK.NSMaxY(rect) * ratio))
+        )
+
+    marks: list[set[int]] = game.corners if style == "Corner" else game.notes
+    game.notes[30] = {5}
+    marks[30] = {5}
+    grid: int = highlighted("Fixed Grid", 30)
+    styled: int = highlighted(style, 30)
+    assert grid > 0
+    # Corner highlights are trimmed at the cell edge.
+    assert styled >= grid * (0.65 if style == "Corner" else 0.95)
+    assert highlighted(style, 31) == highlighted(style, 21) == 0

@@ -24,6 +24,18 @@ CELL_HIT_INSET_RATIO: float = 0.12
 CANDIDATE_DRAG_START_DISTANCE: float = 3.0  # macOS points in board coordinates.
 
 
+def mark_rect(cell: Any, center_x: float, center_y: float) -> Any:
+    """Return the square that a mark's highlight and hint annotations are sized from."""
+    side: float = cell.size.width * 0.26
+    return NSMakeRect(center_x - side / 2, center_y - side / 2, side, side)
+
+
+def match_highlight_rect(mark: Any, scale: float) -> Any:
+    """Scale a mark's filled area by 75% while preserving its center."""
+    growth: float = (mark.size.width + 2 * scale) * (sqrt(1.75) - 1) / 2
+    return AK.NSInsetRect(mark, -2 * scale - growth, -2 * scale - growth)
+
+
 @dataclass(frozen=True)
 class CandidateLayout:
     """Keep glyph measurements and balanced positions independent of visible notes."""
@@ -47,8 +59,7 @@ class CandidateLayout:
             + self.ink_height / 2
             + (digit - 1) // 3 * (self.ink_height + gap_y)
         )
-        side: float = cell.size.width * 0.26
-        return NSMakeRect(center_x - side / 2, center_y - side / 2, side, side)
+        return mark_rect(cell, center_x, center_y)
 
 
 @lru_cache(maxsize=16)
@@ -76,8 +87,7 @@ def candidate_layout(cell_size: float) -> CandidateLayout:
 def spot_rect(cell: Any, spot: MarkSpot) -> Any:
     """Convert a mark's fractional position into a rectangle around its digit."""
     width: float = PITCH * cell.size.width
-    # Slightly shorter than the font, so highlights in neighboring rows stay apart.
-    height: float = MARK_SIZE * 0.94 * cell.size.height
+    height: float = MARK_SIZE * cell.size.height
     return NSMakeRect(
         cell.origin.x + spot.x * cell.size.width - width / 2,
         cell.origin.y + spot.y * cell.size.height - height / 2,
@@ -527,17 +537,28 @@ class SudokuBoard(AK.NSView):
 
     @objc.python_method
     def draw_spots(self, cell: Any, spots: list[MarkSpot], matching: int, scale: float) -> None:
-        """Draw corner and center marks, with match highlights behind every digit."""
+        """Draw corner and center marks, with match highlights behind every digit.
+
+        Highlights are as large as in the fixed grid, so they can reach neighboring marks.
+        They stay inside the cell, and overlapping ones are filled as a single shape.
+        """
         theme: Theme = self.controller.theme
+        fill: Any = AK.NSBezierPath.bezierPath()
+        highlights: list[Any] = []
         for spot in spots:
             if spot.digit == matching:
-                highlight: Any = spot_rect(cell, spot)
-                theme.board.matching_candidate_fill.resolve().setFill()
-                AK.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
-                    highlight, 3 * scale, 3 * scale
-                ).fill()
-                if theme.high_contrast:
-                    self.draw_match_outline(highlight, scale, candidate=True)
+                digit: Any = spot_rect(cell, spot)
+                mark: Any = mark_rect(cell, AK.NSMidX(digit), AK.NSMidY(digit))
+                highlight: Any = AK.NSIntersectionRect(match_highlight_rect(mark, scale), cell)
+                highlights.append(highlight)
+                fill.appendBezierPathWithRoundedRect_xRadius_yRadius_(
+                    AK.NSInsetRect(highlight, scale, scale), 3 * scale, 3 * scale
+                )
+        theme.board.matching_candidate_fill.resolve().setFill()
+        fill.fill()
+        if theme.high_contrast:
+            for highlight in highlights:
+                self.draw_match_outline(highlight, scale, candidate=True)
         layout: CandidateLayout = candidate_layout(cell.size.width)
         for spot in spots:
             self.draw_text(
@@ -609,11 +630,7 @@ class SudokuBoard(AK.NSView):
                     color = theme.text
                     highlighted: bool = prefs.highlight_digits and digit == matching
                     if highlighted:
-                        # Scale the filled area by 75% while preserving the candidate's center.
-                        growth: float = (note_rect.size.width + 2 * scale) * (sqrt(1.75) - 1) / 2
-                        highlight_rect: Any = AK.NSInsetRect(
-                            note_rect, -2 * scale - growth, -2 * scale - growth
-                        )
+                        highlight_rect: Any = match_highlight_rect(note_rect, scale)
                         theme.board.matching_candidate_fill.resolve().setFill()
                         AK.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
                             AK.NSInsetRect(highlight_rect, scale, scale), 3 * scale, 3 * scale
