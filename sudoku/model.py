@@ -470,14 +470,21 @@ class Game:
         self._record(before)
         return completed
 
-    def clear_marks(self, cells: Iterable[int], digits: Iterable[int]) -> bool:
-        """Remove digits from every mark in the given cells as one edit."""
+    def clear_marks(
+        self, cells: Iterable[int], digits: Iterable[int], corner_cells: Iterable[int] = ()
+    ) -> bool:
+        """Remove digits from every mark in the given cells as one edit.
+
+        Cells in ``corner_cells`` lose only their corner marks for those digits.
+        """
         if not self.can_edit_board:
             return False
         before: Snapshot = self.snapshot()
         cleared: set[int] = set(digits)
         for cell in cells:
             self.notes[cell] -= cleared
+            self.corners[cell] -= cleared
+        for cell in corner_cells:
             self.corners[cell] -= cleared
         return self._record(before)
 

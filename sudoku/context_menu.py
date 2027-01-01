@@ -301,10 +301,10 @@ class CellContextMenu(NSObject):
         self.finish_action(game.mark(self.index, digit, corner=corner))
 
     def clearLocked_(self, sender: Any) -> None:
-        """Clear a pair's or triple's digits from the cells named by the menu item."""
+        """Clear a pair's or triple's digits from the marks named by the menu item."""
         chosen: LockedSet = self.locked[int(sender.tag())]
         game: Game = self.board.controller.game
-        self.finish_action(game.clear_marks(chosen.targets, chosen.digits))
+        self.finish_action(game.clear_marks(chosen.targets, chosen.digits, chosen.repeats))
 
     def chooseColor_(self, sender: Any) -> None:
         """Toggle the chosen color on the clicked cell without changing input mode."""

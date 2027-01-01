@@ -3743,3 +3743,10 @@ def test_cell_menu_clears_around_a_pair(native_controller: Any) -> None:
     assert game.notes[8] == {5} and game.corners[13] == {9}
     assert game.notes[3] == game.notes[4] == {4, 7}
     assert game.undo() and game.snapshot() == before
+    game.notes[8].clear()
+    game.corners[13].clear()
+    game.corners[3] = {4, 7}
+    item = context.build_menu().itemArray()[-1]
+    assert item.title() == "Clear corner marks 4 and 7 from this pair"
+    context.clearLocked_(item)
+    assert not game.corners[3] and game.notes[3] == {4, 7}

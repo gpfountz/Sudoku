@@ -86,8 +86,9 @@ When two cells in a row, column, or box are both marked 47, or three cells use o
 between them, such as 47, 49, and 79, right-click one of them. The menu offers, for example, **Clear
 4 and 7 from the rest of row 8**. Cells that share both a row (or column) and a box clear both at
 once, and a cell in several pairs or triples lists a command for each. The command removes those
-digits from corner and center marks in the other cells, leaves the pair or triple alone, and is one
-undo action.
+digits from corner and center marks in the other cells. In the Combined style it also removes corner
+marks that repeat those digits in the pair or triple itself, and it is offered even when those are all
+there is to clear. The center marks of the pair or triple stay, and the command is one undo action.
 
 The command trusts your marks without checking the solution, so a wrong pair clears the wrong digits.
 It appears only when there is something to clear. Corner marks never form a pair or triple, because

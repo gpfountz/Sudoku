@@ -14,19 +14,29 @@ from sudoku.model import Game
 
 @dataclass(frozen=True)
 class LockedSet:
-    """Two or three cells that share as many digits, with the units they can clear."""
+    """Two or three cells that share as many digits, with what they make unnecessary.
+
+    ``targets`` are the other cells to clear in ``units``. ``repeats`` are the set's own
+    cells whose corner marks repeat its digits.
+    """
 
     cells: tuple[int, ...]
     digits: tuple[int, ...]
     units: tuple[int, ...]
     targets: tuple[int, ...]
+    repeats: tuple[int, ...] = ()
 
     @property
     def title(self) -> str:
         """Say exactly which digits would be cleared and from where."""
         *first, last = map(str, self.digits)
+        digits: str = f"{', '.join(first)} and {last}"
+        name: str = "pair" if len(self.cells) == 2 else "triple"
+        if not self.targets:
+            return f"Clear corner marks {digits} from this {name}"
         places: str = " and ".join(unit_name(unit) for unit in self.units)
-        return f"Clear {', '.join(first)} and {last} from the rest of {places}"
+        title: str = f"Clear {digits} from the rest of {places}"
+        return f"{title} and from this {name}’s corner marks" if self.repeats else title
 
 
 def locked_sets(game: Game, index: int) -> list[LockedSet]:
@@ -60,14 +70,21 @@ def locked_sets(game: Game, index: int) -> list[LockedSet]:
                     for cell in rest
                     if not game.values[cell] and game.cell_marks(cell) & digits
                 }
+                _, units, cleared = found.setdefault(cells, (digits, [], set()))
                 if targets:
-                    _, units, cleared = found.setdefault(cells, (digits, [], set()))
                     units.append(unit_index)
                     cleared |= targets
-    return [
-        LockedSet(cells, tuple(sorted(digits)), tuple(units), tuple(sorted(targets)))
+    sets: list[LockedSet] = [
+        LockedSet(
+            cells,
+            tuple(sorted(digits)),
+            tuple(units),
+            tuple(sorted(targets)),
+            tuple(cell for cell in cells if game.shows_corners and game.corners[cell] & digits),
+        )
         for cells, (digits, units, targets) in found.items()
     ]
+    return [locked for locked in sets if locked.targets or locked.repeats]
 
 
 def contains_pair(notes: list[set[int]], cells: tuple[int, ...]) -> bool:

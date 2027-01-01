@@ -79,13 +79,40 @@ def test_no_command_without_a_usable_set(game: Game) -> None:
 
 
 def test_clearing_reaches_corner_marks(game: Game) -> None:
-    """Corner marks elsewhere are cleared, while the pair keeps its own."""
+    """Corner marks are cleared elsewhere, and where they repeat the pair's own digits."""
     game.mark_style = "Combined"
     mark(game, {30: "47", 35: "47"})
-    game.corners[30] = {4}
+    game.corners[30] = {3, 4}
     game.corners[32] = {4, 6}
     (found,) = locked_sets(game, 30)
-    assert found.targets == (32,)
-    assert game.clear_marks(found.targets, found.digits)
-    assert game.corners[32] == {6} and game.corners[30] == {4}
-    assert game.undo() and game.corners[32] == {4, 6}
+    assert found.targets == (32,) and found.repeats == (30,)
+    assert found.title == ("Clear 4 and 7 from the rest of row 4 and from this pair’s corner marks")
+    assert game.clear_marks(found.targets, found.digits, found.repeats)
+    assert game.corners[32] == {6} and game.corners[30] == {3}
+    assert game.notes[30] == game.notes[35] == {4, 7}
+    assert game.undo() and game.corners[32] == {4, 6} and game.corners[30] == {3, 4}
+
+
+@pytest.mark.parametrize(
+    ("marks", "title"),
+    [
+        ({30: "58", 35: "58"}, "Clear corner marks 5 and 8 from this pair"),
+        ({30: "58", 33: "59", 35: "89"}, "Clear corner marks 5, 8 and 9 from this triple"),
+    ],
+)
+def test_repeated_corner_marks_are_enough(game: Game, marks: dict[int, str], title: str) -> None:
+    """The command appears when only the set's own corner marks can go, if they are shown."""
+    game.mark_style = "Combined"
+    mark(game, marks)
+    game.corners[30] = {5, 8}
+    game.corners[35] = {8}
+    for cell in marks:
+        assert [found.title for found in locked_sets(game, cell)] == [title]
+    (found,) = locked_sets(game, 30)
+    assert game.clear_marks(found.targets, found.digits, found.repeats)
+    assert not game.corners[30] and not game.corners[35]
+    assert all(game.notes[cell] == set(map(int, digits)) for cell, digits in marks.items())
+    assert not locked_sets(game, 30)
+    assert game.undo()
+    game.mark_style = "Center"
+    assert not locked_sets(game, 30)
