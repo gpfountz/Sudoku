@@ -23,7 +23,7 @@ from Foundation import NSDate, NSProcessInfo, NSRunLoop, NSTimer
 
 from scripts.preview_hint_links import preview_game, preview_hint
 from sudoku.app import SETTINGS_POPUPS, AppController
-from sudoku.board import CandidateLayout, SudokuBoard, candidate_layout
+from sudoku.board import CandidateLayout, SudokuBoard, candidate_layout, spot_highlight_rect
 from sudoku.catalog import Catalog
 from sudoku.celebration import CompletionOverlay
 from sudoku.compatibility import action_bezel_style
@@ -43,6 +43,7 @@ from sudoku.hints import hint_steps
 from sudoku.history import GameHistoryEntry, HistoryStore
 from sudoku.history_ui import HistoryWindow
 from sudoku.legal import COPYRIGHT_NOTICE, license_text, third_party_text
+from sudoku.mark_layout import MarkSpot, center_spots
 from sudoku.model import LEVELS, Game, Preferences, Puzzle, Snapshot
 from sudoku.player import PuzzleChoice
 from sudoku.puzzle_import import ValidatedImport
@@ -3609,6 +3610,24 @@ def test_mark_settings_update_the_board(native_controller: Any) -> None:
         assert controller.game.corners[1] and not controller.game.notes[1]
     finally:
         controller.settings_window.close()
+
+
+@pytest.mark.parametrize("cell_size", [32.0, 65.0])
+def test_tight_highlights_keep_their_height_and_spare_neighbors(cell_size: float) -> None:
+    """Long center lists narrow the highlight to its own digit without shortening it."""
+    cell: Any = AK.NSMakeRect(cell_size, cell_size, cell_size, cell_size)
+    scale: float = cell_size * 9 / 588
+    wide: Any = spot_highlight_rect(cell, center_spots({4})[0], scale)
+    spots: list[MarkSpot] = center_spots({1, 3, 4, 6, 8})
+    narrow: Any = spot_highlight_rect(cell, spots[2], scale)
+    assert narrow.size.height == pytest.approx(wide.size.height)
+    assert AK.NSMidX(narrow) == pytest.approx(AK.NSMidX(cell))
+    ink: float = candidate_layout(cell_size).ink_width
+    for neighbor, edge in ((spots[1], AK.NSMinX(narrow)), (spots[3], AK.NSMaxX(narrow))):
+        distance: float = abs(cell.origin.x + neighbor.x * cell_size - edge)
+        assert distance + scale >= ink / 2 - 0.02 * cell_size
+    for position in spots:
+        assert AK.NSContainsRect(cell, spot_highlight_rect(cell, position, scale))
 
 
 @pytest.mark.parametrize("style", ["Corner", "Center", "Combined"])

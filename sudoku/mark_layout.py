@@ -14,6 +14,8 @@ PITCH: float = 0.175
 # Two or three center marks spread out, so a highlight does not reach the next digit.
 SPREAD_PITCH: float = 0.27
 SPREAD_LIMIT: int = 3
+# Highlights in closely spaced rows are this wide, which ends them at the next digit.
+TIGHT_HIGHLIGHT: float = 0.19
 ROW_LIMIT: int = 5
 # The four rows leave room for two lines of center marks between the corner marks.
 TOP_ROW: float = 0.135
@@ -30,17 +32,21 @@ CORNER_COLUMNS: dict[int, tuple[float, ...]] = {
 
 @dataclass(frozen=True)
 class MarkSpot:
-    """Place one digit by its center."""
+    """Place one digit by its center, noting whether neighbors leave it little room."""
 
     digit: int
     x: float
     y: float
+    tight: bool = False
 
 
 def row_spots(digits: list[int], y: float, pitch: float = PITCH) -> list[MarkSpot]:
     """Center one row of up to five digits."""
     start: float = 0.5 - (len(digits) - 1) * pitch / 2
-    return [MarkSpot(digit, start + position * pitch, y) for position, digit in enumerate(digits)]
+    return [
+        MarkSpot(digit, start + position * pitch, y, pitch == PITCH)
+        for position, digit in enumerate(digits)
+    ]
 
 
 def corner_spots(digits: Iterable[int]) -> list[MarkSpot]:

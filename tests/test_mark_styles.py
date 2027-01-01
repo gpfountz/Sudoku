@@ -171,6 +171,14 @@ def test_short_center_lists_leave_room_for_a_highlight() -> None:
     assert gaps[4] == pytest.approx(gaps[5]) == pytest.approx(PITCH)
 
 
+def test_only_closely_spaced_rows_are_tight() -> None:
+    """Long center lists and full corner rows narrow their highlights; others do not."""
+    for count in range(1, 10):
+        digits: range = range(1, count + 1)
+        assert {spot.tight for spot in center_spots(digits)} == {count > 3}
+        assert {spot.tight for spot in corner_spots(digits)} == {count > 6}
+
+
 def test_long_center_lists_use_two_balanced_lines() -> None:
     """Five center marks share one line; more split evenly, wherever corner marks are."""
     for count in range(1, 10):

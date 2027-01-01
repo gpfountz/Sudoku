@@ -16,7 +16,14 @@ from Foundation import NSDictionary, NSMakeRect, NSPoint, NSString
 from sudoku.context_menu import CellContextMenu
 from sudoku.engine import PEERS, cell_name
 from sudoku.hint_types import HintLink, HintNode
-from sudoku.mark_layout import MARK_SIZE, PITCH, MarkSpot, center_spots, corner_spots
+from sudoku.mark_layout import (
+    MARK_SIZE,
+    PITCH,
+    TIGHT_HIGHLIGHT,
+    MarkSpot,
+    center_spots,
+    corner_spots,
+)
 from sudoku.model import Game, Preferences
 from sudoku.theme import Theme
 
@@ -94,6 +101,18 @@ def spot_rect(cell: Any, spot: MarkSpot) -> Any:
         width,
         height,
     )
+
+
+def spot_highlight_rect(cell: Any, spot: MarkSpot, scale: float) -> Any:
+    """Match the fixed grid's highlight, narrowed in tight rows and kept inside the cell."""
+    digit: Any = spot_rect(cell, spot)
+    highlight: Any = match_highlight_rect(
+        mark_rect(cell, AK.NSMidX(digit), AK.NSMidY(digit)), scale
+    )
+    if spot.tight:
+        width: float = TIGHT_HIGHLIGHT * cell.size.width + 2 * scale
+        highlight = AK.NSInsetRect(highlight, (highlight.size.width - width) / 2, 0)
+    return AK.NSIntersectionRect(highlight, cell)
 
 
 def candidate_painting_enabled(game: Game, preferences: Preferences) -> bool:
@@ -539,17 +558,14 @@ class SudokuBoard(AK.NSView):
     def draw_spots(self, cell: Any, spots: list[MarkSpot], matching: int, scale: float) -> None:
         """Draw corner and center marks, with match highlights behind every digit.
 
-        Highlights are as large as in the fixed grid, so they can reach neighboring marks.
-        They stay inside the cell, and overlapping ones are filled as a single shape.
+        Overlapping highlights are filled as a single shape.
         """
         theme: Theme = self.controller.theme
         fill: Any = AK.NSBezierPath.bezierPath()
         highlights: list[Any] = []
         for spot in spots:
             if spot.digit == matching:
-                digit: Any = spot_rect(cell, spot)
-                mark: Any = mark_rect(cell, AK.NSMidX(digit), AK.NSMidY(digit))
-                highlight: Any = AK.NSIntersectionRect(match_highlight_rect(mark, scale), cell)
+                highlight: Any = spot_highlight_rect(cell, spot, scale)
                 highlights.append(highlight)
                 fill.appendBezierPathWithRoundedRect_xRadius_yRadius_(
                     AK.NSInsetRect(highlight, scale, scale), 3 * scale, 3 * scale
