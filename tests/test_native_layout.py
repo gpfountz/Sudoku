@@ -3500,3 +3500,112 @@ def test_slow_auto_complete_animates_on_timers_and_presses_step_up_to_instant(
     finally:
         if run is not None:
             run.stop()
+
+
+def combined_controller(controller: Any) -> Any:
+    """Prepare a controller that can refresh in the Combined mark style."""
+    controller.active_daily_date = None
+    controller.daily_games = {}
+    controller.store = Mock()
+    controller.save = Mock()
+    controller.current_hint = None
+    controller.hint_stage = 0
+    controller.save_problem = ""
+    controller.preferences.mark_style = "Combined"
+    controller.refresh()
+    return controller
+
+
+@pytest.mark.parametrize("width", [400, 520, 1120])
+@pytest.mark.parametrize("native_controller", [False, True], indirect=True)
+def test_combined_modes_split_marks_and_fit(native_controller: Any, width: float) -> None:
+    """Combined offers legible Corner and Center modes that select the marks being entered."""
+    controller: Any = combined_controller(native_controller)
+    game: Game = controller.game
+    mode: Any = controller.controls["mode"]
+    controller.window.setContentSize_((width, 820))
+    controller.layout()
+    assert [str(button.title()) for button in mode.choice_buttons] == [
+        "Answers",
+        "Corner",
+        "Center",
+        "Color",
+    ]
+    for button in mode.choice_buttons:
+        assert button.frame().size.width >= button.intrinsicContentSize().width - 1
+    mode.choice_buttons[1].performClick_(None)
+    assert game.note_mode and game.enters_corners
+    controller.toggleCorner_(None)
+    assert mode.selectedSegment() == 2 and not game.enters_corners
+    controller.toggleNotes_(None)
+    assert mode.selectedSegment() == 0
+    controller.toggleNotes_(None)
+    assert mode.selectedSegment() == 2
+    controller.toggleColor_(None)
+    controller.toggleCorner_(None)
+    assert mode.selectedSegment() == 3 and not game.corner_entry
+    controller.preferences.mark_style = "Center"
+    controller.refresh()
+    assert len(mode.choice_buttons) == 3 and mode.selectedSegment() == 2
+
+
+def test_combined_menu_toggles_each_type(native_controller: Any) -> None:
+    """The cell menu edits corner and center marks without changing the entry mode."""
+    controller: Any = combined_controller(native_controller)
+    game: Game = controller.game
+    context: Any = CellContextMenu.alloc().init()
+    context.configure(controller.board, 1)
+    menu: Any = context.build_menu()
+    assert [item.title() for item in menu.itemArray()] == ["Answer", "Corner", "Center", "Color"]
+    sender: Any = AK.NSMenuItem.alloc().init()
+    sender.setTag_(4)
+    context.chooseCorner_(sender)
+    sender.setTag_(7)
+    context.chooseCenter_(sender)
+    assert game.corners[1] == {4} and game.notes[1] == {7}
+    assert not game.note_mode and not game.corner_entry
+    assert controller.board.marks_label(1) == ", corner marks 4, center marks 7"
+
+
+@pytest.mark.parametrize("style", ["Corner", "Center", "Combined"])
+def test_mark_styles_draw_and_hints_use_the_grid(native_controller: Any, style: str) -> None:
+    """Styled cells render at small sizes, and a hinted cell returns to fixed positions."""
+    controller: Any = combined_controller(native_controller)
+    controller.preferences.mark_style = style
+    game: Game = controller.game
+    game.corners[1] = {2, 4}
+    game.notes[1] = {4, 7}
+    controller.window.setContentSize_((400, 600))
+    controller.refresh()
+    board: Any = controller.board
+    bitmap: Any = board.bitmapImageRepForCachingDisplayInRect_(board.bounds())
+    board.cacheDisplayInRect_toBitmapImageRep_(board.bounds(), bitmap)
+    spots: Any = board.mark_spots(1, set())
+    assert [spot.digit for spot in spots] == {
+        "Corner": [2, 4],
+        "Center": [4, 7],
+        "Combined": [2, 4, 4, 7],
+    }[style]
+    assert board.mark_spots(1, {(1, 4)}) is None
+    assert board.mark_spots(2, {(1, 4)}) is not None
+
+
+def test_mark_settings_update_the_board(native_controller: Any) -> None:
+    """Choosing a style applies at once, and the fill choice is active only in Combined."""
+    controller: Any = combined_controller(native_controller)
+    controller.preferences.mark_style = "Fixed Grid"
+    controller.settings_controls = {}
+    controller.build_settings()
+    try:
+        style: Any = controller.settings_controls["mark_style"]
+        fill: Any = controller.settings_controls["combined_fill"]
+        assert not fill.isEnabled()
+        style.selectItemWithTitle_("Combined")
+        controller.preferenceChanged_(style)
+        assert fill.isEnabled() and controller.game.mark_style == "Combined"
+        fill.selectItemWithTitle_("Corner")
+        controller.preferenceChanged_(fill)
+        controller.fill_(None)
+        assert controller.game.corners[1] and not controller.game.notes[1]
+    finally:
+        controller.settings_window.close()

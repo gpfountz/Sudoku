@@ -13,6 +13,8 @@ from sudoku.theme_names import THEME_NAMES
 
 LEVELS: tuple[str, ...] = ("Easy", "Medium", "Hard", "Expert", "Master", "Extreme")
 COMPLETION_RANKS: tuple[str, ...] = ("Good", "Great", "Excellent")
+MARK_STYLES: tuple[str, ...] = ("Fixed Grid", "Corner", "Center", "Combined")
+MARK_TYPES: tuple[str, ...] = ("Center", "Corner")
 AUTO_COMPLETE_SPEEDS: tuple[str, ...] = ("Instant", "Fast", "Medium", "Slow")
 PREFERENCES_VERSION: int = 2
 
@@ -38,6 +40,8 @@ class Preferences:
     input_order: str = "Cell First"
     error_check: str = "Rule Conflicts"
     auto_complete_speed: str = "Instant"
+    mark_style: str = "Fixed Grid"
+    combined_fill: str = "Center"
     highlight_digits: bool = True
     dim_completed_digits: bool = True
     highlight_peers: bool = True
@@ -61,6 +65,8 @@ class Preferences:
             "input_order": ("Cell First", "Number First"),
             "error_check": ("Off", "Rule Conflicts", "Against Solution"),
             "auto_complete_speed": AUTO_COMPLETE_SPEEDS,
+            "mark_style": MARK_STYLES,
+            "combined_fill": MARK_TYPES,
             "daily_minimum": LEVELS,
             "daily_maximum": LEVELS,
         }
@@ -100,12 +106,17 @@ def _saved_version(data: dict[str, Any]) -> int:
 
 @dataclass(frozen=True)
 class Snapshot:
-    """One reversible board state, including verified hint eliminations."""
+    """One reversible board state, including verified hint eliminations.
+
+    ``notes`` lists what a cell can be and is drawn in the Fixed Grid and Center styles.
+    ``corners`` holds the separate corner marks.
+    """
 
     values: tuple[int, ...]
     notes: tuple[frozenset[int], ...]
     excluded: tuple[frozenset[int], ...]
     colors: tuple[int, ...]
+    corners: tuple[frozenset[int], ...] = (frozenset(),) * 81
 
 
 @dataclass
@@ -117,6 +128,10 @@ class Game:
     notes: list[set[int]] = field(default_factory=lambda: [set() for _ in range(81)])
     excluded: list[set[int]] = field(default_factory=lambda: [set() for _ in range(81)])
     colors: list[int] = field(default_factory=lambda: [0] * 81)
+    corners: list[set[int]] = field(default_factory=lambda: [set() for _ in range(81)])
+    # The controller copies this from the preferences; it is not part of a saved game.
+    mark_style: str = "Fixed Grid"
+    corner_entry: bool = False
     undo_stack: list[Snapshot] = field(default_factory=list)
     redo_stack: list[Snapshot] = field(default_factory=list)
     elapsed: float = 0.0
@@ -147,6 +162,7 @@ class Game:
             tuple(map(frozenset, self.notes)),
             tuple(map(frozenset, self.excluded)),
             tuple(self.colors),
+            tuple(map(frozenset, self.corners)),
         )
 
     def restore(self, state: Snapshot) -> None:
@@ -155,6 +171,7 @@ class Game:
         self.notes = list(map(set, state.notes))
         self.excluded = list(map(set, state.excluded))
         self.colors = list(state.colors)
+        self.corners = list(map(set, state.corners))
 
     def _record(self, before: Snapshot) -> bool:
         """Record changed content unless a larger painting transaction owns it."""
@@ -178,6 +195,40 @@ class Game:
         self._group = None
         return self._record(before)
 
+    @property
+    def shows_corners(self) -> bool:
+        """Report whether the mark style displays corner marks."""
+        return self.mark_style in ("Corner", "Combined")
+
+    @property
+    def shows_notes(self) -> bool:
+        """Report whether the mark style displays the marks for what a cell can be."""
+        return self.mark_style != "Corner"
+
+    @property
+    def enters_corners(self) -> bool:
+        """Report whether mark entry currently edits corner marks."""
+        return self.mark_style == "Corner" or (self.mark_style == "Combined" and self.corner_entry)
+
+    def entry_marks(self, corner: bool | None = None) -> list[set[int]]:
+        """Return the marks that entry edits, or the explicitly chosen type."""
+        return self.corners if (self.enters_corners if corner is None else corner) else self.notes
+
+    def cell_marks(self, index: int) -> set[int]:
+        """Combine every mark the current style displays in one cell."""
+        return (self.notes[index] if self.shows_notes else set()) | (
+            self.corners[index] if self.shows_corners else set()
+        )
+
+    def _place(self, index: int, digit: int, cleanup: bool) -> None:
+        """Fill a cell, dropping its marks and optionally the digit's peer marks."""
+        self.values[index] = digit
+        for marks in (self.notes, self.corners):
+            marks[index].clear()
+            if digit and cleanup:
+                for peer in PEERS[index]:
+                    marks[peer].discard(digit)
+
     def can_edit_answer(self, index: int, error_check: str = "Off") -> bool:
         """Protect givens and answers verified by the active solution-checking policy."""
         return (
@@ -198,30 +249,32 @@ class Game:
         before: Snapshot = self.snapshot()
         if self.values[index] == digit:
             return False
-        self.values[index] = digit
+        self._place(index, digit, cleanup)
         if digit and digit != self.puzzle.solution[index]:
             self.incorrect_entries.add((index, digit))
-        self.notes[index].clear()
         self.excluded = [set() for _ in range(81)]
-        if digit and cleanup:
-            for peer in PEERS[index]:
-                self.notes[peer].discard(digit)
         return self._record(before)
 
-    def mark(self, index: int, digit: int, operation: str = "toggle") -> bool:
-        """Toggle, add, or remove a candidate without editing filled cells."""
+    def mark(
+        self, index: int, digit: int, operation: str = "toggle", *, corner: bool | None = None
+    ) -> bool:
+        """Toggle, add, or remove a candidate without editing filled cells.
+
+        ``corner`` chooses corner or center marks; by default the current entry type is used.
+        """
         if not self.can_edit_board or self.values[index] or digit not in DIGITS:
             return False
         before: Snapshot = self.snapshot()
-        if operation == "remove" or (operation == "toggle" and digit in self.notes[index]):
-            self.notes[index].discard(digit)
+        marks: set[int] = self.entry_marks(corner)[index]
+        if operation == "remove" or (operation == "toggle" and digit in marks):
+            marks.discard(digit)
         else:
-            self.notes[index].add(digit)
+            marks.add(digit)
         return self._record(before)
 
     def candidate_stroke_operation(self, index: int, digit: int, force_remove: bool = False) -> str:
         """Choose one add/remove action for a candidate stroke from its first cell."""
-        if force_remove or digit in self.notes[index]:
+        if force_remove or digit in self.entry_marks()[index]:
             return "remove"
         return "add"
 
@@ -253,21 +306,33 @@ class Game:
         return self._record(before)
 
     def clear(self, index: int, *, error_check: str = "Off") -> bool:
-        """Clear both an editable answer and its notes in one action."""
+        """Clear both an editable answer and its displayed marks in one action."""
         if not self.can_edit_answer(index, error_check):
             return False
         before: Snapshot = self.snapshot()
         self.values[index] = 0
-        self.notes[index].clear()
+        if self.shows_notes:
+            self.notes[index].clear()
+        if self.shows_corners:
+            self.corners[index].clear()
         self.excluded = [set() for _ in range(81)]
         return self._record(before)
 
-    def fill_candidates(self) -> bool:
-        """Replace notes with legal candidates based only on current constraints."""
+    def fill_candidates(self, combined_fill: str = "Center") -> bool:
+        """Replace one type of mark with legal candidates based only on current constraints.
+
+        ``combined_fill`` chooses corner or center marks in the Combined style. The other
+        styles fill the marks they display.
+        """
         if not self.can_edit_board:
             return False
         before: Snapshot = self.snapshot()
-        self.notes = candidates(self.values)
+        if self.mark_style == "Corner" or (
+            self.mark_style == "Combined" and combined_fill == "Corner"
+        ):
+            self.corners = candidates(self.values)
+        else:
+            self.notes = candidates(self.values)
         return self._record(before)
 
     def forced_single_placements(self) -> dict[int, int]:
@@ -290,10 +355,9 @@ class Game:
         return placements
 
     def pencil_marks(self) -> list[set[int]]:
-        """Return the player's pencil marks for empty cells only."""
+        """Return the displayed pencil marks for empty cells, joining corner and center marks."""
         return [
-            set() if value else set(notes)
-            for value, notes in zip(self.values, self.notes, strict=True)
+            set() if value else self.cell_marks(index) for index, value in enumerate(self.values)
         ]
 
     def pencil_mark_placements(self) -> dict[int, int]:
@@ -384,11 +448,7 @@ class Game:
         if not self.can_edit_board or self.values[index] or digit not in DIGITS:
             return False
         before: Snapshot = self.snapshot()
-        self.values[index] = digit
-        self.notes[index].clear()
-        if cleanup:
-            for peer in PEERS[index]:
-                self.notes[peer].discard(digit)
+        self._place(index, digit, cleanup)
         return self._record(before)
 
     def auto_complete_singles(self, cleanup: bool = True) -> int:
@@ -404,11 +464,7 @@ class Game:
         index: int | None = None
         while (placement := self.next_auto_complete(digit, index)) is not None:
             index, digit = placement
-            self.values[index] = digit
-            self.notes[index].clear()
-            if cleanup:
-                for peer in PEERS[index]:
-                    self.notes[peer].discard(digit)
+            self._place(index, digit, cleanup)
             completed += 1
         self._record(before)
         return completed
@@ -424,9 +480,11 @@ class Game:
         before: Snapshot = self.snapshot()
         legal: list[set[int]] = self.logical_candidates()
         for index, digit in removals:
-            if not self.notes[index]:
-                self.notes[index] = legal[index].copy()
+            if not self.cell_marks(index):
+                shown: list[set[int]] = self.notes if self.shows_notes else self.corners
+                shown[index] = legal[index].copy()
             self.notes[index].discard(digit)
+            self.corners[index].discard(digit)
             self.excluded[index].add(digit)
         return self._record(before)
 

@@ -120,7 +120,10 @@ class CellContextMenu(NSObject):
         game: Game = self.board.controller.game
         menu: Any = AK.NSMenu.alloc().initWithTitle_("Cell actions")
         menu.setAutoenablesItems_(False)
-        for mode in ("Answer", "Candidate", "Color"):
+        mark_modes: tuple[str, ...] = (
+            ("Corner", "Center") if game.mark_style == "Combined" else ("Candidate",)
+        )
+        for mode in ("Answer", *mark_modes, "Color"):
             item: Any = AK.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(mode, None, "")
             submenu: Any = self.color_submenu() if mode == "Color" else self.digit_submenu(mode)
             item.setSubmenu_(submenu)
@@ -141,7 +144,8 @@ class CellContextMenu(NSObject):
         game: Game = self.board.controller.game
         submenu: Any = AK.NSMenu.alloc().initWithTitle_(mode)
         submenu.setAutoenablesItems_(False)
-        action: str = "chooseAnswer:" if mode == "Answer" else "chooseCandidate:"
+        action: str = f"choose{mode}:"
+        corner: bool | None = None if mode == "Candidate" else mode == "Corner"
         selected_items: list[Any] = []
         active_item: Any = None
         for digit in range(1, 10):
@@ -154,7 +158,7 @@ class CellContextMenu(NSObject):
             selected: bool = (
                 game.values[self.index] == digit
                 if mode == "Answer"
-                else digit in game.notes[self.index]
+                else digit in game.entry_marks(corner)[self.index]
             )
             if selected:
                 selected_items.append(item)
@@ -263,12 +267,25 @@ class CellContextMenu(NSObject):
 
     def chooseCandidate_(self, sender: Any) -> None:
         """Toggle a candidate at the clicked empty cell without changing input mode."""
+        self.choose_mark(sender, None)
+
+    def chooseCorner_(self, sender: Any) -> None:
+        """Toggle a corner mark at the clicked empty cell without changing input mode."""
+        self.choose_mark(sender, True)
+
+    def chooseCenter_(self, sender: Any) -> None:
+        """Toggle a center mark at the clicked empty cell without changing input mode."""
+        self.choose_mark(sender, False)
+
+    @objc.python_method
+    def choose_mark(self, sender: Any, corner: bool | None) -> None:
+        """Toggle one mark of the chosen type, or of the only type the style displays."""
         game: Game = self.board.controller.game
         if not game.can_edit_board or game.values[self.index]:
             return
         digit: int = int(sender.tag())
         game.active_digit = digit
-        self.finish_action(game.mark(self.index, digit))
+        self.finish_action(game.mark(self.index, digit, corner=corner))
 
     def chooseColor_(self, sender: Any) -> None:
         """Toggle the chosen color on the clicked cell without changing input mode."""

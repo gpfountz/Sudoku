@@ -44,7 +44,15 @@ from sudoku.import_session import replace_attempt
 from sudoku.imported import is_imported
 from sudoku.layout import MINIMUM_CONTENT_SIZE, AdaptiveLayout, fit_window_frame
 from sudoku.legal import COPYRIGHT_NOTICE, license_text, third_party_text
-from sudoku.model import AUTO_COMPLETE_SPEEDS, LEVELS, Game, Preferences, Puzzle
+from sudoku.model import (
+    AUTO_COMPLETE_SPEEDS,
+    LEVELS,
+    MARK_STYLES,
+    MARK_TYPES,
+    Game,
+    Preferences,
+    Puzzle,
+)
 from sudoku.player import PuzzleChoice
 from sudoku.puzzle_filter import SHORT_CHAIN_MAX_LINKS, solves_without_long_chains
 from sudoku.puzzle_import import ValidatedImport
@@ -63,6 +71,8 @@ SETTINGS_POPUPS: tuple[str, ...] = (
     "auto_complete_speed",
     "daily_minimum",
     "daily_maximum",
+    "mark_style",
+    "combined_fill",
 )
 
 
@@ -266,6 +276,7 @@ class AppController(NSObject):
         self.menu_item(menus["Edit"], "Fill Legal Candidates", "fill:", "f")
         self.menu_item(menus["Edit"], "Auto Complete Singles", "autoComplete:", "a")
         self.menu_item(menus["Edit"], "Toggle Candidates", "toggleNotes:")
+        self.menu_item(menus["Edit"], "Switch Corner / Center Marks", "toggleCorner:")
         self.menu_item(menus["Edit"], "Toggle Color Mode", "toggleColor:")
         self.menu_item(menus["Window"], "Minimize", "minimize:", "m")
         self.menu_item(menus["Window"], "Close", "closeWindow:", "w")
@@ -277,6 +288,12 @@ class AppController(NSObject):
         """Enable board edit commands only while the current board is playable."""
         if item.action() in ("undo:", "redo:", "erase:", "fill:", "autoComplete:", "hint:"):
             return self.game.can_edit_board
+        if item.action() == "toggleCorner:":
+            return (
+                self.preferences.mark_style == "Combined"
+                and not self.game.paused
+                and not self.game.color_mode
+            )
         return True
 
     @objc.python_method
@@ -538,6 +555,13 @@ class AppController(NSObject):
                 control.apply_theme(self.theme)
 
     @objc.python_method
+    def mark_name(self, game: Game) -> str:
+        """Name the kind of mark that entry currently edits."""
+        if game.mark_style != "Combined":
+            return "candidate"
+        return "corner" if game.enters_corners else "center"
+
+    @objc.python_method
     def palette_status_text(self, game: Game) -> str:
         """Describe the active entry using the current theme's color names."""
         if game.color_mode:
@@ -545,7 +569,7 @@ class AppController(NSObject):
                 self.theme.annotations.name(game.active_color) if game.active_color < 9 else "Clear"
             )
             return f"Color  {color_name}"
-        mode: str = "Candidate" if game.note_mode else "Active digit"
+        mode: str = self.mark_name(game).capitalize() if game.note_mode else "Active digit"
         return f"{mode}  {game.active_digit}"
 
     @objc.python_method
@@ -559,6 +583,7 @@ class AppController(NSObject):
     def refresh(self) -> None:
         """Reflect current state in native controls without modifying the game."""
         game: Game = self.game
+        game.mark_style = self.preferences.mark_style
         filled: int = sum(bool(value) for value in game.values)
         editable_level: bool = self.can_change_import_level()
         level_picker: Any = self.controls["import_level"]
@@ -585,8 +610,16 @@ class AppController(NSObject):
         self.controls["order"].setSelectedSegment_(
             0 if self.preferences.input_order == "Cell First" else 1
         )
+        modes: list[str] = self.entry_modes()
+        self.controls["mode"].set_labels(modes)
         self.controls["mode"].setSelectedSegment_(
-            2 if game.color_mode else 1 if game.note_mode else 0
+            len(modes) - 1
+            if game.color_mode
+            else 0
+            if not game.note_mode
+            else 2
+            if len(modes) == 4 and not game.enters_corners
+            else 1
         )
         self.controls["palette_label"].setStringValue_(self.palette_status_text(game))
         self.controls["pause"].setTitle_("Resume" if game.paused else "Pause")
@@ -658,14 +691,26 @@ class AppController(NSObject):
         elif game.color_mode:
             footer = "Drag or Shift + arrows paint colors"
         elif game.note_mode:
-            footer = "Notes: drag or Shift + arrows"
+            footer = (
+                f"{self.mark_name(game).capitalize()} marks: drag or Shift + arrows"
+                if game.mark_style == "Combined"
+                else "Notes: drag or Shift + arrows"
+            )
         elif self.preferences.drag_answers_as_candidates:
-            footer = "Drag or Shift + arrows paint candidates"
+            footer = "Drag or Shift + arrows paint " + (
+                f"{self.mark_name(game)} marks" if game.mark_style == "Combined" else "candidates"
+            )
         else:
             footer = "N toggles candidate entry"
         self.controls["footer"].setStringValue_(footer)
         mode_name: str = (
-            "Color" if game.color_mode else "Candidates" if game.note_mode else "Answers"
+            "Color"
+            if game.color_mode
+            else "Answers"
+            if not game.note_mode
+            else self.mark_name(game).capitalize()
+            if game.mark_style == "Combined"
+            else "Candidates"
         )
         status: str = self.save_problem or (
             "Paused — board hidden"
@@ -929,14 +974,23 @@ class AppController(NSObject):
         self.refresh()
         self.window.makeFirstResponder_(self.board)
 
+    @objc.python_method
+    def entry_modes(self) -> list[str]:
+        """List the entry modes, splitting candidates by type in the Combined mark style."""
+        if self.preferences.mark_style == "Combined":
+            return ["Answers", "Corner", "Center", "Color"]
+        return ["Answers", "Candidates", "Color"]
+
     def modeChanged_(self, sender: Any) -> None:
         """Select answers, candidates, or colors without losing the prior entry mode."""
         self.clear_all_game = None
-        selected: int = sender.selectedSegment()
+        mode: str = self.entry_modes()[sender.selectedSegment()]
         self.board.finish_gesture()
-        self.game.color_mode = selected == 2
-        if selected != 2:
-            self.game.note_mode = selected == 1
+        self.game.color_mode = mode == "Color"
+        if mode != "Color":
+            self.game.note_mode = mode != "Answers"
+        if mode in ("Corner", "Center"):
+            self.game.corner_entry = mode == "Corner"
         self.save()
         self.refresh()
         self.window.makeFirstResponder_(self.board)
@@ -950,6 +1004,16 @@ class AppController(NSObject):
             self.game.note_mode = not self.game.note_mode
             self.save()
             self.refresh()
+
+    def toggleCorner_(self, sender: Any) -> None:
+        """Switch between corner and center marks without leaving the current entry mode."""
+        if self.preferences.mark_style != "Combined" or self.game.paused or self.game.color_mode:
+            return
+        self.clear_all_game = None
+        self.board.finish_gesture()
+        self.game.corner_entry = not self.game.corner_entry
+        self.save()
+        self.refresh()
 
     def toggleColor_(self, sender: Any) -> None:
         """Enter or leave Color mode, restoring the prior answer or candidate mode."""
@@ -989,7 +1053,7 @@ class AppController(NSObject):
 
     def fill_(self, sender: Any) -> None:
         """Explicitly fill legal pencil marks with a single undoable action."""
-        if self.game.fill_candidates():
+        if self.game.fill_candidates(self.preferences.combined_fill):
             self.changed()
         self.window.makeFirstResponder_(self.board)
 
@@ -1730,6 +1794,7 @@ class AppController(NSObject):
         ):
             self.settings_controls[name].setState_(int(getattr(self.preferences, name)))
         self.update_daily_settings_visibility()
+        self.update_mark_settings()
         self.apply_appearance()
         self.settings_window.makeKeyAndOrderFront_(None)
 
@@ -1737,7 +1802,7 @@ class AppController(NSObject):
     def build_settings(self) -> None:
         """Construct labeled Cocoa appearance, theme, and assistance preferences."""
         self.settings_window = AK.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
-            AK.NSMakeRect(0, 0, 470, 706),
+            AK.NSMakeRect(0, 0, 470, 776),
             AK.NSWindowStyleMaskTitled | AK.NSWindowStyleMaskClosable,
             AK.NSBackingStoreBuffered,
             False,
@@ -1747,10 +1812,12 @@ class AppController(NSObject):
         self.settings_window.center()
         content: Any = self.settings_window.contentView()
         for key, title, options, position in (
-            ("appearance", "Appearance", ["System", "Light", "Dark"], 649),
-            ("theme", "Theme", list(THEME_NAMES), 599),
-            ("error_check", "Show errors", ["Off", "Rule Conflicts", "Against Solution"], 549),
-            ("auto_complete_speed", "Auto Complete", list(AUTO_COMPLETE_SPEEDS), 499),
+            ("appearance", "Appearance", ["System", "Light", "Dark"], 719),
+            ("theme", "Theme", list(THEME_NAMES), 675),
+            ("error_check", "Show errors", ["Off", "Rule Conflicts", "Against Solution"], 631),
+            ("auto_complete_speed", "Auto Complete", list(AUTO_COMPLETE_SPEEDS), 587),
+            ("mark_style", "Mark style", list(MARK_STYLES), 543),
+            ("combined_fill", "Fill in Combined", list(MARK_TYPES), 499),
             ("daily_minimum", "Daily minimum", list(LEVELS), 110),
             ("daily_maximum", "Daily maximum", list(LEVELS), 60),
         ):
@@ -1770,6 +1837,15 @@ class AppController(NSObject):
                 popup.setToolTip_(
                     "Fast, Medium, and Slow show each cell being solved. Press Auto Complete "
                     "again to speed up the run one step; from Fast it fills the rest at once."
+                )
+            elif key == "mark_style":
+                popup.setToolTip_(
+                    "Fixed Grid gives each digit its own spot. Corner marks sit at the edges, "
+                    "Center marks are bunched in the middle, and Combined offers both."
+                )
+            elif key == "combined_fill":
+                popup.setToolTip_(
+                    "The marks that Fill Candidates replaces in the Combined mark style."
                 )
             content.addSubview_(popup)
             self.settings_controls[key] = popup
@@ -1812,7 +1888,15 @@ class AppController(NSObject):
         label.setFrame_(AK.NSMakeRect(25, 25, 420, 24))
         content.addSubview_(label)
         self.update_daily_settings_visibility()
+        self.update_mark_settings()
         self.apply_settings_theme()
+
+    @objc.python_method
+    def update_mark_settings(self) -> None:
+        """Offer the fill choice only while both corner and center marks are in use."""
+        self.settings_controls["combined_fill"].setEnabled_(
+            self.preferences.mark_style == "Combined"
+        )
 
     @objc.python_method
     def update_daily_settings_visibility(self) -> None:
@@ -1845,7 +1929,12 @@ class AppController(NSObject):
         if key == "daily_enabled":
             self.set_daily_enabled(bool(value))
             return
+        if key == "mark_style":
+            self.board.finish_gesture()
         setattr(self.preferences, key, value)
+        if key == "mark_style":
+            self.clear_hint()
+            self.update_mark_settings()
         if key == "avoid_long_chains":
             self.hint_iterator = None
         if key == "game_sounds":
@@ -1905,6 +1994,7 @@ class AppController(NSObject):
             "Space or Return: place the active digit (Number First), or toggle a color\n"
             "Shift + Space or Return: toggle a candidate (follows the drag setting in Answers)\n"
             "N: switch answers/candidates; C: enter or leave Color mode\n"
+            "M: switch corner/center marks in the Combined mark style\n"
             "Delete or 0: clear the selected entry or color\n"
             "Command-Z / Shift-Command-Z: undo / redo\nCommand-J: hint\n"
             "Command-A: auto complete\nCommand-F: fill candidates\n"
@@ -1933,8 +2023,17 @@ class AppController(NSObject):
             "Drag or Shift + arrows paint across all crossed cells, including filled cells "
             "and givens. Starting on a cell with the chosen color removes it across the stroke. "
             "Press C again to return to the prior entry mode.\n\n"
+            "Mark style in Settings chooses how pencil marks look. Fixed Grid gives each digit "
+            "its own spot. Corner marks sit at the edges of a cell, usually to show where a digit "
+            "can go in a box. Center marks are bunched in the middle, listing what the cell can "
+            "be. Combined offers both, with separate Corner and Center entry modes; M switches "
+            "between them, and N returns to the type used last. Fixed Grid and Center share the "
+            "same marks, while corner marks are kept separately. Cells marked by a hint switch to "
+            "the fixed grid while it is shown.\n\n"
             "Fill Candidates replaces notes with all candidates legal under the current entries. "
-            "Auto Complete works only from your pencil marks. It fills a cell whose single mark "
+            "In the Combined style, Settings chooses whether it fills corner or center marks. "
+            "Auto Complete works only from the pencil marks you can see, using corner and center "
+            "marks together in the Combined style. It fills a cell whose single mark "
             "covers every digit still legal there, or whose mark is the only one for that digit "
             "in a row, column, or box where every cell that could legally hold it is marked. "
             "The mark must match the solution; wrong marks are skipped. It repeats as new lone "

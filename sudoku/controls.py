@@ -460,8 +460,10 @@ class GlassChoiceControl(AK.NSStackView):
         self.choice_titles = []
         self.setOrientation_(AK.NSUserInterfaceLayoutOrientationHorizontal)
         self.setDistribution_(AK.NSStackViewDistributionFillEqually)
-        self.setSpacing_(4)
-        font: Any = AK.NSFont.systemFontOfSize_(13)
+        # Four choices need smaller type to keep every label whole in the side panel.
+        crowded: bool = len(labels) > 3
+        self.setSpacing_(2 if crowded else 4)
+        font: Any = AK.NSFont.systemFontOfSize_(11 if crowded else 13)
         for index, title in enumerate(labels):
             button: Any = choice_button(title, self)
             button.setTag_(index)
@@ -486,13 +488,25 @@ class GlassChoiceControl(AK.NSStackView):
         self.update_bezel_margins()
 
     @objc.python_method
+    def set_labels(self, labels: list[str]) -> None:
+        """Replace the choices when they differ, keeping the theme and action."""
+        if labels == [str(button.accessibilityLabel()) for button in self.choice_buttons]:
+            return
+        for button in self.choice_buttons:
+            self.removeArrangedSubview_(button)
+            button.removeFromSuperview()
+        self.selected_index = -1
+        self.configure(labels, self.callback_target, self.callback_action)
+        self.apply_theme(self.theme)
+
+    @objc.python_method
     def update_bezel_margins(self) -> None:
         """Keep the entire first and last button frames inside the row's bounds."""
         margin: float = horizontal_bezel_margin(self.choice_buttons)
         self.setEdgeInsets_(AK.NSEdgeInsetsMake(0, margin, 0, margin))
         self.setDistribution_(
             AK.NSStackViewDistributionFillProportionally
-            if margin
+            if margin or len(self.choice_buttons) > 3
             else AK.NSStackViewDistributionFillEqually
         )
 

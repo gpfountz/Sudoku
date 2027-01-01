@@ -1,0 +1,181 @@
+# SPDX-FileCopyrightText: 2026 Greg Pfountz
+# SPDX-License-Identifier: GPL-3.0-only
+# See LICENSE for license terms and the warranty disclaimer.
+
+"""Corner, Center, and Combined marks through entry, play, hints, and saving."""
+
+import pytest
+
+from sudoku.hints import candidate_review
+from sudoku.mark_layout import MarkSpot, center_spots, corner_spots
+from sudoku.model import MARK_STYLES, Game, Preferences, Puzzle, Snapshot
+from sudoku.storage import game_data, game_from_data
+
+
+def with_blanks(game: Game, blanks: set[int], style: str) -> Game:
+    """Blank chosen cells of the solved fixture and play it in one mark style."""
+    solution: tuple[int, ...] = game.puzzle.solution
+    givens: tuple[int, ...] = tuple(
+        0 if index in blanks else digit for index, digit in enumerate(solution)
+    )
+    return Game(Puzzle("marks-test", givens, solution, 1.0, "Easy"), mark_style=style)
+
+
+@pytest.mark.parametrize(
+    ("style", "corner_entry", "corner"),
+    [
+        ("Fixed Grid", True, False),
+        ("Corner", False, True),
+        ("Center", True, False),
+        ("Combined", False, False),
+        ("Combined", True, True),
+    ],
+)
+def test_entry_edits_the_displayed_or_chosen_marks(
+    game: Game, style: str, corner_entry: bool, corner: bool
+) -> None:
+    """Each style routes marks to one list, and only Combined follows the entry choice."""
+    game.mark_style = style
+    game.corner_entry = corner_entry
+    assert game.candidate_stroke_operation(1, 4) == "add"
+    assert game.mark(1, 4)
+    assert (game.corners[1], game.notes[1]) == (({4}, set()) if corner else (set(), {4}))
+    assert game.candidate_stroke_operation(1, 4) == "remove"
+    assert game.undo()
+    assert not game.corners[1] and not game.notes[1]
+
+
+def test_answers_clean_both_types_and_undo_restores_them(game: Game) -> None:
+    """Placing a digit clears its cell and peers in both lists, including hidden marks."""
+    game.mark(1, 3, corner=True)
+    game.mark(2, 2, corner=True)
+    game.mark(2, 2, corner=False)
+    game.mark(40, 2, corner=True)
+    before: Snapshot = game.snapshot()
+    assert game.set_value(1, 2)
+    assert not game.corners[1] and not game.corners[2] and not game.notes[2]
+    assert game.corners[40] == {2}
+    assert game.undo() and game.snapshot() == before
+    assert game.redo() and not game.corners[2]
+
+
+def test_erase_leaves_hidden_marks_alone(game: Game) -> None:
+    """Erasing removes only what the current style shows, and both types in Combined."""
+    game.mark(1, 4, corner=True)
+    assert not game.clear(1)
+    game.mark(1, 7, corner=False)
+    assert game.clear(1)
+    assert game.corners[1] == {4}
+    game.mark_style = "Combined"
+    game.mark(1, 7, corner=False)
+    assert game.clear(1)
+    assert not game.corners[1] and not game.notes[1]
+
+
+@pytest.mark.parametrize("style", MARK_STYLES)
+@pytest.mark.parametrize("choice", ["Center", "Corner"])
+def test_fill_replaces_one_type(game: Game, style: str, choice: str) -> None:
+    """Only Combined follows the fill setting, and the other type is untouched."""
+    game.mark_style = style
+    game.corners[5] = {9}
+    game.notes[5] = {8}
+    assert game.fill_candidates(choice)
+    fills_corners: bool = style == "Corner" or (style, choice) == ("Combined", "Corner")
+    filled, other = (game.corners, game.notes) if fills_corners else (game.notes, game.corners)
+    assert len(filled[5]) == 8
+    assert other[5] == ({8} if fills_corners else {9})
+
+
+@pytest.mark.parametrize(
+    ("style", "fills"), [("Corner", 1), ("Combined", 2), ("Center", 1), ("Fixed Grid", 1)]
+)
+def test_auto_complete_uses_every_displayed_mark(game: Game, style: str, fills: int) -> None:
+    """Combined joins corner and center marks; hidden marks never count."""
+    play: Game = with_blanks(game, {0, 40}, style)
+    play.corners[0] = {play.puzzle.solution[0]}
+    play.notes[40] = {play.puzzle.solution[40]}
+    assert play.auto_complete_singles() == fills
+
+
+@pytest.mark.parametrize("style", ["Corner", "Combined"])
+def test_lone_corner_mark_is_not_a_single(game: Game, style: str) -> None:
+    """One corner mark fills nothing while the cell or box has other legal choices."""
+    game.mark_style = style
+    for digit in range(2, 10):
+        game.corners[1] = {digit}
+        assert not game.pencil_mark_placements()
+
+
+def test_candidate_review_does_not_treat_corners_as_complete(game: Game) -> None:
+    """A corner mark may omit the answer, but a conflicting one is still reported."""
+    wrong: int = next(d for d in range(2, 10) if d != game.puzzle.solution[1])
+    game.corners[1] = {wrong}
+    for style in ("Corner", "Combined"):
+        game.mark_style = style
+        assert candidate_review(game) is None
+    game.notes[1] = {wrong}
+    review = candidate_review(game)
+    assert review is not None and review.placements == ((1, game.puzzle.solution[1]),)
+    game.mark_style = "Corner"
+    game.corners[1] = {1}
+    review = candidate_review(game)
+    assert review is not None and review.eliminations == ((1, 1),)
+    assert game.eliminate(review.eliminations)
+    assert not game.corners[1]
+    game.mark_style = "Fixed Grid"
+    game.corners[1] = {1}
+    game.notes[1].clear()
+    assert candidate_review(game) is None
+
+
+def test_corner_marks_survive_saving_and_old_saves_load(game: Game) -> None:
+    """Corner marks and history round-trip; boards without them keep the earlier layout."""
+    game.mark(1, 4)
+    data = game_data(game)
+    assert "corners" not in data["board"]
+    del data["corner_entry"]
+    assert game_from_data(data, game.puzzle).snapshot() == game.snapshot()
+    game.mark(1, 7, corner=True)
+    game.corner_entry = True
+    game.undo()
+    restored: Game = game_from_data(game_data(game), game.puzzle)
+    assert restored.corner_entry
+    assert restored.redo() and restored.corners[1] == {7} and restored.notes[1] == {4}
+
+
+def test_mark_preferences_validate() -> None:
+    """Known choices load and unknown values fall back to the unchanged grid."""
+    assert Preferences.from_dict({}).mark_style == "Fixed Grid"
+    loaded: Preferences = Preferences.from_dict(
+        {"mark_style": "Combined", "combined_fill": "Corner"}
+    )
+    assert (loaded.mark_style, loaded.combined_fill) == ("Combined", "Corner")
+    assert Preferences.from_dict({"mark_style": "Other"}).mark_style == "Fixed Grid"
+
+
+def test_corner_marks_read_in_order() -> None:
+    """Corner digits run left to right along the top edge, then the bottom edge."""
+    for count in range(1, 10):
+        spots: list[MarkSpot] = corner_spots(range(1, count + 1))
+        assert spots == sorted(spots, key=lambda spot: (spot.y, spot.x))
+        assert [spot.digit for spot in spots] == list(range(1, count + 1))
+
+
+def test_marks_never_overlap_or_leave_the_cell() -> None:
+    """Every mix of corner and center counts keeps its digits apart and inside the cell."""
+    for corners in range(10):
+        for centers in range(10):
+            spots: list[MarkSpot] = corner_spots(range(1, corners + 1)) + center_spots(
+                range(1, centers + 1), bool(corners)
+            )
+            assert len(spots) == corners + centers
+            for position, spot in enumerate(spots):
+                half: float = spot.width / 2
+                # Digit ink is about three quarters of the font size tall.
+                tall: float = spot.size * 0.375
+                assert half <= spot.x <= 1 - half and tall <= spot.y <= 1 - tall
+                for other in spots[:position]:
+                    assert (
+                        abs(spot.x - other.x) >= half + other.width / 2 - 1e-9
+                        or abs(spot.y - other.y) >= tall + other.size * 0.375 - 1e-9
+                    )

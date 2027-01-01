@@ -58,11 +58,36 @@ and `7 8 9` on the bottom.
   the selection. In Answers mode this follows the same Settings option as dragging; it works
   with either entry order. Hold **Option** as well to force removal.
 
+#### Mark styles
+
+**Mark style** in Settings chooses how pencil marks look in every game:
+
+| Style | Appearance | Usual meaning |
+| --- | --- | --- |
+| **Fixed Grid** (default) | Each digit has its own spot in a 3×3 layout | What the cell can be |
+| **Corner** | Digits in the corners, then along the top and bottom edges | Where a digit can go in a box |
+| **Center** | Digits bunched in the middle, such as 47 | What the cell can be |
+| **Combined** | Corner and center marks in the same cell | Both |
+
+Fixed Grid and Center show the same marks, so switching between them only changes their appearance.
+Corner marks are kept separately. Marks that the current style does not show stay saved and return
+when you switch back; entering an answer still removes its digit from hidden marks.
+
+In Combined, the entry modes are **Answers**, **Corner**, **Center**, and **Color**. **M** switches
+between Corner and Center, including for dragging in Answers mode, and **N** switches between Answers
+and the type used last. The right-click menu lists Corner and Center separately, and **Erase** clears
+both. While a hint marks digits in a cell, that cell temporarily uses the fixed grid.
+
+#### Filling and completing
+
 Candidate entry is manual. By default, an answer removes matching notes from its peers; this can
 be disabled in Settings. **Fill Candidates** replaces notes with all possibilities legal under the
-current answers. It is undoable and does not continuously refill.
+current answers. It is undoable and does not continuously refill. In the Combined style,
+**Fill in Combined** in Settings chooses whether it replaces the center or the corner marks; the
+other type is left alone.
 
-**Auto Complete** works only from your pencil marks, and only where you have finished pencilling:
+**Auto Complete** works only from the pencil marks you can see, and only where you have finished
+pencilling. In the Combined style it uses corner and center marks together:
 
 - A cell is filled when its single pencil mark is the only digit the placed numbers still allow
   there (digits a hint has ruled out don't count).
@@ -126,6 +151,7 @@ in Full Screen restores that mode; leaving Full Screen before closing restores a
 | Space or Return | Place the active digit or candidate in Number First mode, or toggle a color |
 | Shift + Space or Shift + Return | Toggle the active candidate without moving; in Answers mode, requires the candidate painting setting |
 | N | Toggle candidate mode |
+| M | Switch between corner and center marks in the Combined mark style |
 | C | Enter or leave Color mode |
 | Delete or 0 | Clear the selected editable cell or color |
 | Command-Z / Shift-Command-Z | Undo / redo |
@@ -264,7 +290,7 @@ until the next new puzzle begins another cycle. Older attempts absent from Histo
 
 Open **Sudoku → Settings…** or press **Command-comma**. Settings includes **System**, **Light**,
 and **Dark** appearance, themes, matching-digit and row/column/box highlighting, candidate dragging
-in answer mode, note cleanup, Auto Complete speed (Instant, Fast, Medium, or Slow), timer
+in answer mode, note cleanup, Auto Complete speed (Instant, Fast, Medium, or Slow), mark style, timer
 visibility, and daily-game difficulty limits. System appearance is the default.
 
 Turn on **Play game sounds** to hear a completion chime and an incorrect-answer buzzer. The buzzer
@@ -297,7 +323,8 @@ remain centered together. Main game actions and the compact menu use AppKit glas
 on macOS 26 and newer when available, with native rounded controls on Sequoia. High Contrast
 keeps opaque controls.
 
-Givens and entered answers use semibold digits; pencil marks use bold digits in inset 3×3 positions.
+Givens and entered answers use semibold digits; pencil marks use bold digits, in inset
+3×3 positions by default.
 Color distinguishes editable answers from givens, and candidate highlights and hint markings follow
 the corresponding pencil-mark positions.
 
@@ -328,7 +355,8 @@ XY-Chain when R2C7 already contains 1.
 If no conflict exists, Candidate Review checks marked empty cells for missing correct candidates
 using the saved solution. It first flags the problem, then identifies the missing candidates;
 **Apply** fills those cells with their answers as one undoable change. Cells without pencil marks
-are skipped. Logical hints resume after the note issue is resolved.
+are skipped. Corner marks are never treated as a complete list, so this second check ignores them.
+Logical hints resume after the note issue is resolved.
 
 ### Logical explanations
 
