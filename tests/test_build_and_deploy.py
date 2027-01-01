@@ -14,6 +14,8 @@ from time import monotonic, sleep
 
 import pytest
 
+from sudoku.version import APP_VERSION
+
 MOCK_TOOL_SCRIPT: str = r"""#!/bin/bash
 set -euo pipefail
 tool="${0##*/}"
@@ -48,6 +50,13 @@ case "$tool" in
     git)
         if [[ "$*" == 'status --porcelain --untracked-files=no' ]]; then
             printf '%s' "${SUDOKU_TEST_GIT_STATUS:-}"
+            exit 0
+        elif [[ "$*" == 'branch --show-current' ]]; then
+            printf '%s\n' "${SUDOKU_TEST_BRANCH-main}"
+            exit 0
+        elif [[ "$*" == "config --get branch.${SUDOKU_TEST_BRANCH-main}.remote" ]]; then
+            [[ -z "${SUDOKU_TEST_UNTRACKED:-}" ]] || exit 1
+            printf 'origin\n'
             exit 0
         elif [[ "$*" == 'switch main' ]]; then
             step=switch
@@ -115,12 +124,13 @@ class DeploymentCheck:
     used_release: Path
     environment: dict[str, str]
 
-    def run(self, failure: str = "") -> subprocess.CompletedProcess[str]:
-        """Run from outside the project, optionally failing a particular deployment step."""
+    def run(self, failure: str = "", answer: str = "") -> subprocess.CompletedProcess[str]:
+        """Run from outside the project with optional step failure and prompt input."""
         return subprocess.run(
             [str(self.script)],
             cwd=self.applications.parent,
             env={**self.environment, "SUDOKU_TEST_FAILURE": failure},
+            input=answer,
             text=True,
             capture_output=True,
             check=False,
@@ -133,7 +143,10 @@ def deployment_check(tmp_path: Path) -> DeploymentCheck:
     project: Path = tmp_path / "project with spaces"
     script: Path = project / "scripts/build_and_deploy.sh"
     script.parent.mkdir(parents=True)
-    shutil.copy2(Path(__file__).resolve().parents[1] / "scripts/build_and_deploy.sh", script)
+    source: Path = Path(__file__).resolve().parents[1]
+    shutil.copy2(source / "scripts/build_and_deploy.sh", script)
+    (project / "sudoku").mkdir()
+    shutil.copy2(source / "sudoku/version.py", project / "sudoku/version.py")
     tools: Path = tmp_path / "mock tools"
     tools.mkdir()
     dispatcher: Path = tools / "dispatcher"
@@ -174,6 +187,50 @@ def test_build_and_deploy_updates_main_first(deployment_check: DeploymentCheck) 
     assert result.returncode == 0, result.stderr
     assert deployment_check.git_log.read_text().splitlines() == ["switch", "pull"]
     assert deployment_check.log.read_text().splitlines()[0] == "dependencies"
+    assert "Switch to main?" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("answer", "steps"),
+    [("y\n", ["switch", "pull"]), ("\nmaybe\nYES\n", ["switch", "pull"]), ("n\n", ["pull"])],
+)
+def test_other_branch_asks_before_switching(
+    deployment_check: DeploymentCheck, answer: str, steps: list[str]
+) -> None:
+    """Ask until answered, then deploy main or update and deploy the current branch."""
+    deployment_check.environment["SUDOKU_TEST_BRANCH"] = "feature/marks"
+    result: subprocess.CompletedProcess[str] = deployment_check.run(answer=answer)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("Switch to main?") == answer.count("\n")
+    assert deployment_check.git_log.read_text().splitlines() == steps
+    deployed: str = f"Deploying feature/marks, version {APP_VERSION}."
+    assert (deployed in result.stdout) == (answer == "n\n")
+    version: Path = deployment_check.applications / "Sudoku.app/Contents/Resources/version.txt"
+    assert version.read_text() == "new bundle\n"
+
+
+@pytest.mark.parametrize("branch", ["feature/local", ""])
+def test_untracked_or_detached_checkout_builds_local_commits(
+    deployment_check: DeploymentCheck, branch: str
+) -> None:
+    """Skip the pull when the chosen checkout has no remote branch to pull from."""
+    deployment_check.environment["SUDOKU_TEST_BRANCH"] = branch
+    deployment_check.environment["SUDOKU_TEST_UNTRACKED"] = "1"
+    result: subprocess.CompletedProcess[str] = deployment_check.run(answer="n\n")
+    assert result.returncode == 0, result.stderr
+    assert "building the local commits" in result.stdout
+    assert not deployment_check.git_log.exists()
+
+
+@pytest.mark.parametrize(("answer", "failure"), [("", ""), ("n\n", "pull")])
+def test_unanswered_prompt_or_failed_branch_pull_stops_before_build(
+    deployment_check: DeploymentCheck, answer: str, failure: str
+) -> None:
+    """Do not build without an answer or from a branch that could not be updated."""
+    deployment_check.environment["SUDOKU_TEST_BRANCH"] = "feature/marks"
+    result: subprocess.CompletedProcess[str] = deployment_check.run(failure, answer)
+    assert result.returncode != 0
+    assert not deployment_check.log.exists()
 
 
 def test_uncommitted_changes_stop_before_switching(deployment_check: DeploymentCheck) -> None:
