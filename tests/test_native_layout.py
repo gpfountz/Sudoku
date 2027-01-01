@@ -1419,10 +1419,18 @@ def discard_menu_test_input(application: Any) -> None:
     application.discardEventsMatchingMask_beforeEvent_(input_mask, None)
 
 
-def wait_for_native_state(application: Any, ready: Callable[[], bool]) -> bool:
-    """Dispatch normal AppKit events until a focus transition completes or times out."""
-    deadline: float = time.monotonic() + 3
-    while not ready() and time.monotonic() < deadline:
+def wait_for_native_state(application: Any, ready: Callable[[], bool], settle: float = 0) -> bool:
+    """Dispatch AppKit events until a focus state has held for the settle time, or time out."""
+    now: float = time.monotonic()
+    deadline: float = now + 3
+    ready_since: float | None = None
+    while now < deadline:
+        if not ready():
+            ready_since = None
+        elif ready_since is None:
+            ready_since = now
+        if ready_since is not None and now - ready_since >= settle:
+            return True
         event: Any = application.nextEventMatchingMask_untilDate_inMode_dequeue_(
             AK.NSEventMaskAny,
             NSDate.dateWithTimeIntervalSinceNow_(0.02),
@@ -1432,7 +1440,8 @@ def wait_for_native_state(application: Any, ready: Callable[[], bool]) -> bool:
         if event is not None:
             application.sendEvent_(event)
         application.updateWindows()
-    return ready()
+        now = time.monotonic()
+    return settle == 0 and ready()
 
 
 @pytest.mark.parametrize("input_method", ["keyboard", "mouse"])
@@ -1554,6 +1563,7 @@ def test_themed_dropdown_keeps_native_menu_selection(
             assert wait_for_native_state(
                 application,
                 lambda: bool(application.isHidden() and not application.isActive()),
+                settle=0.3,  # macOS can hand focus to the next app twice after hiding this one.
             ), "Could not establish an inactive app for the menu focus regression"
             application.unhideWithoutActivation()
             assert not application.isActive()
@@ -1563,6 +1573,7 @@ def test_themed_dropdown_keeps_native_menu_selection(
         focused: bool = wait_for_native_state(
             application,
             lambda: bool(application.isActive() and controller.settings_window.isKeyWindow()),
+            settle=0.3,  # Losing focus right after opening would close the menu.
         )
         event_state["pre_menu_application_active"] = bool(application.isActive())
         event_state["pre_menu_settings_key"] = bool(controller.settings_window.isKeyWindow())
