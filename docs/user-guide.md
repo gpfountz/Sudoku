@@ -72,10 +72,11 @@ and `7 8 9` on the bottom.
 Marks are the same size in every style. Six or more center marks split into two centered lines.
 
 Corner marks line up: a digit has the same position in every cell, and the marks in a cell read in
-number order from top left to bottom right. Digits that never share a cell may share a position, so a
-new mark sometimes moves another digit's corner marks across the whole board. Undoing the mark moves
-them back. When six positions cannot keep every cell in order, the board changes to two closer rows,
-1 to 5 along the top and 6 to 9 along the bottom, until enough marks are gone.
+number order from top left to bottom right. Digits that never share a cell may share a position, so
+a new mark sometimes moves another digit's corner marks across the whole board. Undoing the mark
+moves them back. When six positions cannot keep every cell in order, the board changes to two closer
+rows of four, and only when it needs nine positions to five above four. It changes back when enough
+marks are gone.
 
 Fixed Grid and Center show the same marks, so switching between them only changes their appearance.
 Corner marks are kept separately. Marks that the current style does not show stay saved and return

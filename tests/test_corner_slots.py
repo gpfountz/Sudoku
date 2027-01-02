@@ -5,17 +5,17 @@
 """Corner marks line up across cells, stay in number order, and move only when they must."""
 
 import random
-from itertools import product
+from collections.abc import Iterator
 
 import pytest
 
 from sudoku.corner_slots import (
-    OWN_SLOTS,
-    SHARED_SLOTS,
+    LAYOUTS,
     STARTING_SLOTS,
     Slots,
     align_slots,
     in_order,
+    slot_count,
     smaller_neighbors,
 )
 from sudoku.model import Game, Puzzle
@@ -49,34 +49,63 @@ def test_marks_stay_put_until_a_cell_would_read_out_of_order() -> None:
     assert align_slots(cells[:3], aligned) == aligned
 
 
-def test_repairs_move_the_fewest_marks() -> None:
-    """Compare random small boards with an exhaustive search over the shared slots."""
+def every_order(
+    digits: list[int], smaller: dict[int, set[int]], count: int
+) -> Iterator[dict[int, int]]:
+    """List every way to give the digits slots that keep each cell in order."""
+    if not digits:
+        yield {}
+        return
+    *rest, digit = digits
+    for choice in every_order(rest, smaller, count):
+        for slot in range(1 + max((choice[other] for other in smaller[digit]), default=-1), count):
+            yield {**choice, digit: slot}
+
+
+@pytest.mark.parametrize("count", [6, 8])
+def test_repairs_move_the_fewest_marks(count: int) -> None:
+    """Compare random small boards with an exhaustive search over the layout's slots."""
     source: random.Random = random.Random(4)
     for _ in range(40):
-        digits: list[int] = sorted(source.sample(range(1, 10), 5))
-        cells: list[set[int]] = [set(source.sample(digits, source.randint(1, 3))) for _ in range(6)]
-        slots: Slots = tuple(source.randrange(SHARED_SLOTS) for _ in range(9))
+        digits: list[int] = sorted(source.sample(range(1, 9), 4))
+        cells: list[set[int]] = [set(source.sample(digits, source.randint(1, 3))) for _ in range(5)]
+        if count == 8:
+            # Seven digits in order keep the board in the eight-slot layout.
+            cells += [set(pair) for pair in ((1, 2), (2, 3), (3, 5), (5, 6), (6, 7), (7, 9))]
+        slots: Slots = (*(source.randrange(count) for _ in range(8)), count - 1)
         smaller: dict[int, set[int]] = smaller_neighbors(cells)
         aligned: Slots = align_slots(cells, slots)
-        assert in_order(aligned, smaller) and max(aligned) < SHARED_SLOTS
+        assert in_order(aligned, smaller) and slot_count(aligned) == count
         fewest: int = 99
-        for choice in product(range(SHARED_SLOTS), repeat=5):
+        marked: list[int] = sorted(smaller)
+        for choice in every_order(marked, smaller, count):
             trial: list[int] = list(slots)
-            for digit, slot in zip(digits, choice, strict=True):
+            for digit, slot in choice.items():
                 trial[digit - 1] = slot
-            if in_order(tuple(trial), smaller):
-                fewest = min(fewest, marks_moved(cells, slots, tuple(trial)))
+            fewest = min(fewest, marks_moved(cells, slots, tuple(trial)))
         assert marks_moved(cells, slots, aligned) == fewest
 
 
-def test_every_digit_gets_its_own_slot_when_six_cannot_keep_order() -> None:
-    """A chain of seven digits needs nine slots, kept until a shared slot would be spare."""
-    chain: list[set[int]] = [{digit, digit + 1} for digit in range(1, 7)]
-    assert max(align_slots(chain[:5], STARTING_SLOTS)) < SHARED_SLOTS
-    assert align_slots(chain, STARTING_SLOTS) == OWN_SLOTS
-    assert align_slots(chain[:5], OWN_SLOTS) == OWN_SLOTS
-    assert max(align_slots(chain[:4], OWN_SLOTS)) < SHARED_SLOTS
-    assert align_slots([set(), set()], OWN_SLOTS) == STARTING_SLOTS
+@pytest.mark.parametrize(("digits", "count"), [(6, 6), (7, 8), (8, 8), (9, 9)])
+def test_rows_grow_only_as_far_as_order_requires(digits: int, count: int) -> None:
+    """A chain of digits that must all differ uses the widest spacing that holds it."""
+    chain: list[set[int]] = [{digit, digit + 1} for digit in range(1, digits)]
+    aligned: Slots = align_slots(chain, STARTING_SLOTS)
+    assert slot_count(aligned) == count and in_order(aligned, smaller_neighbors(chain))
+    for larger in (8, 9):
+        # Returning to six slots waits for a spare one; nine slots never outlast their need.
+        again: Slots = align_slots(chain, LAYOUTS[larger])
+        assert slot_count(again) == max(count, 8)
+    assert slot_count(align_slots(chain[:4], aligned)) == 6
+    assert align_slots([set(), set()], aligned) == STARTING_SLOTS
+
+
+def test_eight_digits_use_two_rows_of_four() -> None:
+    """A board with no 8 puts 1 to 4 above 5, 6, 7, and 9, whichever layout it had before."""
+    pairs: list[set[int]] = [{1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}, {7, 9}]
+    for slots in LAYOUTS.values():
+        aligned: Slots = align_slots(pairs, slots)
+        assert [aligned[digit - 1] for digit in (1, 2, 3, 4, 5, 6, 7, 9)] == list(range(8))
 
 
 def test_marking_realigns_and_undo_restores_positions(game: Game) -> None:
@@ -103,9 +132,9 @@ def test_painting_keeps_every_cell_in_order(game: Game) -> None:
 
 
 def test_filling_and_clearing_switch_layouts(game: Game) -> None:
-    """Full corner lists use the nine slots, and a cleared board starts over."""
+    """Full corner lists use nine slots, and a cleared board starts over."""
     game.fill_candidates()
-    assert game.corner_slots == OWN_SLOTS
+    assert game.corner_slots == LAYOUTS[9]
     game.undo()
     assert game.corner_slots == STARTING_SLOTS
 

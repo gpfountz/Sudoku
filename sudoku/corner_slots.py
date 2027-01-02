@@ -6,7 +6,7 @@
 
 A slot numbers a position in reading order. Digits that share a cell need slots that rise with
 the digit, and digits that never meet may share one. Six slots suit most boards. When six cannot
-keep every cell in order, each digit takes its own of nine closer slots instead.
+keep every cell in order, the board uses eight closer slots, and nine only when eight cannot.
 """
 
 from collections.abc import Collection, Iterable
@@ -14,15 +14,19 @@ from collections.abc import Collection, Iterable
 # Slot for each digit from 1 to 9.
 Slots = tuple[int, ...]
 
-SHARED_SLOTS: int = 6
-# Starting slots, spread out so that the first conflicts are few.
-STARTING_SLOTS: Slots = (0, 1, 2, 2, 3, 3, 4, 5, 5)
-OWN_SLOTS: Slots = tuple(range(9))
+# The starting slots for each number of slots, spread out so that the first conflicts are few.
+# The largest digit never has to leave the last slot, so the slots alone tell which layout is used.
+LAYOUTS: dict[int, Slots] = {
+    6: (0, 1, 2, 2, 3, 3, 4, 5, 5),
+    8: (0, 1, 2, 3, 4, 5, 6, 7, 7),
+    9: (0, 1, 2, 3, 4, 5, 6, 7, 8),
+}
+STARTING_SLOTS: Slots = LAYOUTS[6]
 
 
-def uses_own_slots(slots: Slots) -> bool:
-    """Report whether every digit has its own slot rather than one of the shared six."""
-    return max(slots) >= SHARED_SLOTS
+def slot_count(slots: Slots) -> int:
+    """Return how many slots the board's layout has."""
+    return next(count for count in LAYOUTS if count > max(slots))
 
 
 def smaller_neighbors(cells: Iterable[Collection[int]]) -> dict[int, set[int]]:
@@ -51,15 +55,15 @@ def align_slots(cells: Collection[Collection[int]], slots: Slots) -> Slots:
     for digit in digits:
         first[digit] = 1 + max((first[other] for other in smaller[digit]), default=-1)
     needed: int = 1 + max(first.values())
-    if uses_own_slots(slots):
-        # Wait for a spare slot before returning, so that one mark cannot flip the board back.
-        if needed >= SHARED_SLOTS:
-            return slots
-        slots = STARTING_SLOTS
+    current: int = slot_count(slots)
+    count: int = next(count for count in LAYOUTS if count >= needed)
+    if count < current and needed == 6:
+        # Wait for a spare slot before returning to six, so that one mark cannot flip the board.
+        count = 8
+    if count != current:
+        slots = LAYOUTS[count]
     if in_order(slots, smaller):
         return slots
-    if needed > SHARED_SLOTS:
-        return OWN_SLOTS
     return _fewest_moves(cells, slots, smaller, first)
 
 
@@ -69,13 +73,15 @@ def _fewest_moves(
     smaller: dict[int, set[int]],
     first: dict[int, int],
 ) -> Slots:
-    """Search the shared slots for an order that moves the fewest marks, then stays spread."""
+    """Search the layout's slots for an order that moves the fewest marks, then stays spread."""
+    count: int = slot_count(slots)
+    start: Slots = LAYOUTS[count]
     digits: list[int] = sorted(smaller)
     last: dict[int, int] = {}
     for digit in reversed(digits):
         last[digit] = min(
             (last[other] - 1 for other in last if digit in smaller[other]),
-            default=SHARED_SLOTS - 1,
+            default=count - 1,
         )
     marks: dict[int, int] = {digit: sum(digit in cell for cell in cells) for digit in digits}
     best: tuple[int, int] = (sum(marks.values()) + 1, 0)
@@ -98,7 +104,7 @@ def _fewest_moves(
             place(
                 position + 1,
                 moved + marks[digit] * (slot != current),
-                drift + abs(slot - STARTING_SLOTS[digit - 1]),
+                drift + abs(slot - start[digit - 1]),
             )
 
     place(0, 0, 0)

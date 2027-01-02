@@ -7,7 +7,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from sudoku.corner_slots import Slots, uses_own_slots
+from sudoku.corner_slots import Slots, slot_count
 
 # Every mark uses the Fixed Grid font size, as a share of the cell.
 MARK_SIZE: float = 0.25
@@ -23,9 +23,9 @@ ROW_LIMIT: int = 5
 GRID_INSET: tuple[float, float] = (0.21, 0.205)
 # Corner marks move out to this inset only to clear two lines of center marks.
 CROWDED_INSET: float = 0.135
-# Columns when every digit has its own corner slot: 1 to 5 above 6 to 9.
-OWN_TOP: tuple[float, ...] = tuple(0.5 + PITCH * step for step in (-2, -1, 0, 1, 2))
-OWN_BOTTOM: tuple[float, ...] = tuple(0.15 + 0.7 * step / 3 for step in range(4))
+# Columns for closer rows of corner marks: four above four, or five above four.
+FOUR_COLUMNS: tuple[float, ...] = (0.17, 0.39, 0.61, 0.83)
+FIVE_COLUMNS: tuple[float, ...] = tuple(0.5 + PITCH * step for step in (-2, -1, 0, 1, 2))
 CENTER_ROWS: tuple[float, float] = (0.38, 0.62)
 
 
@@ -57,19 +57,20 @@ def corner_spots(
 ) -> list[MarkSpot]:
     """Put each mark in its digit's slot, along the top edge and then the bottom edge.
 
-    Six shared slots sit in the corners and edge middles, as far from the edges as in the fixed
-    grid. Nine slots fill two closer rows, 1 to 5 above 6 to 9. Either way, marks move toward the
-    top and bottom edges when the cell's ``centers`` need two lines.
+    Six slots sit in the corners and edge middles, as far from the edges as in the fixed grid.
+    Eight slots fill two closer rows of four, and nine put five above four. In every layout,
+    marks move toward the top and bottom edges when the cell's ``centers`` need two lines.
     """
     left, top = inset
     if centers > ROW_LIMIT:
         top = CROWDED_INSET
-    own: bool = uses_own_slots(slots)
-    upper: tuple[float, ...] = OWN_TOP if own else (left, 0.5, 1 - left)
-    lower: tuple[float, ...] = OWN_BOTTOM if own else upper
+    count: int = slot_count(slots)
+    lower: tuple[float, ...] = (left, 0.5, 1 - left) if count == 6 else FOUR_COLUMNS
+    upper: tuple[float, ...] = FIVE_COLUMNS if count == 9 else lower
     places: list[tuple[float, float]] = [(x, top) for x in upper] + [(x, 1 - top) for x in lower]
     return [
-        MarkSpot(digit, *places[slots[digit - 1]], own, corner=True) for digit in sorted(digits)
+        MarkSpot(digit, *places[slots[digit - 1]], count > 6, corner=True)
+        for digit in sorted(digits)
     ]
 
 
