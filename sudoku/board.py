@@ -16,11 +16,30 @@ from Foundation import NSDictionary, NSMakeRect, NSPoint, NSString
 from sudoku.context_menu import CellContextMenu
 from sudoku.engine import PEERS, cell_name
 from sudoku.hint_types import HintLink, HintNode
+from sudoku.mark_layout import (
+    MARK_SIZE,
+    PITCH,
+    MarkSpot,
+    center_spots,
+    corner_spots,
+)
 from sudoku.model import Game, Preferences
 from sudoku.theme import Theme
 
 CELL_HIT_INSET_RATIO: float = 0.12
 CANDIDATE_DRAG_START_DISTANCE: float = 3.0  # macOS points in board coordinates.
+
+
+def mark_rect(cell: Any, center_x: float, center_y: float) -> Any:
+    """Return the square that a mark's highlight and hint annotations are sized from."""
+    side: float = cell.size.width * 0.26
+    return NSMakeRect(center_x - side / 2, center_y - side / 2, side, side)
+
+
+def match_highlight_rect(mark: Any, scale: float) -> Any:
+    """Scale a mark's filled area by 75% while preserving its center."""
+    growth: float = (mark.size.width + 2 * scale) * (sqrt(1.75) - 1) / 2
+    return AK.NSInsetRect(mark, -2 * scale - growth, -2 * scale - growth)
 
 
 @dataclass(frozen=True)
@@ -46,14 +65,13 @@ class CandidateLayout:
             + self.ink_height / 2
             + (digit - 1) // 3 * (self.ink_height + gap_y)
         )
-        side: float = cell.size.width * 0.26
-        return NSMakeRect(center_x - side / 2, center_y - side / 2, side, side)
+        return mark_rect(cell, center_x, center_y)
 
 
 @lru_cache(maxsize=16)
 def candidate_layout(cell_size: float) -> CandidateLayout:
     """Measure bold digit ink once per cell size without retaining unbounded resize history."""
-    size: float = cell_size * 0.25
+    size: float = cell_size * MARK_SIZE
     font: Any = AK.NSFont.systemFontOfSize_weight_(size, AK.NSFontWeightBold)
     storage: Any = AK.NSTextStorage.alloc().initWithString_attributes_(
         "123456789", {AK.NSFontAttributeName: font}
@@ -70,6 +88,30 @@ def candidate_layout(cell_size: float) -> CandidateLayout:
         ink_width=max(rect.size.width for rect in bounds),
         ink_height=max(rect.size.height for rect in bounds),
     )
+
+
+def spot_rect(cell: Any, spot: MarkSpot) -> Any:
+    """Convert a mark's fractional position into a rectangle around its digit."""
+    width: float = PITCH * cell.size.width
+    height: float = MARK_SIZE * cell.size.height
+    return NSMakeRect(
+        cell.origin.x + spot.x * cell.size.width - width / 2,
+        cell.origin.y + spot.y * cell.size.height - height / 2,
+        width,
+        height,
+    )
+
+
+def spot_highlight_rect(cell: Any, spot: MarkSpot, scale: float) -> Any:
+    """Match the fixed grid's highlight, narrowed in closer rows and kept inside the cell."""
+    digit: Any = spot_rect(cell, spot)
+    highlight: Any = match_highlight_rect(
+        mark_rect(cell, AK.NSMidX(digit), AK.NSMidY(digit)), scale
+    )
+    if spot.highlight is not None:
+        width: float = spot.highlight * cell.size.width + 2 * scale
+        highlight = AK.NSInsetRect(highlight, (highlight.size.width - width) / 2, 0)
+    return AK.NSIntersectionRect(highlight, cell)
 
 
 def candidate_painting_enabled(game: Game, preferences: Preferences) -> bool:
@@ -205,6 +247,34 @@ class SudokuBoard(AK.NSView):
         return NSMakeRect(1 + index % 9 * size, 1 + index // 9 * size, size, size)
 
     @objc.python_method
+    def hinted_marks(self) -> set[tuple[int, int]]:
+        """Collect every digit that the displayed hint annotates."""
+        return (
+            self.controller.hint_candidates
+            | self.controller.hint_placements
+            | self.controller.hint_removals
+        )
+
+    @objc.python_method
+    def mark_spots(self, index: int, hinted: set[tuple[int, int]]) -> list[MarkSpot] | None:
+        """Place a cell's corner and center marks, or return None for the fixed grid.
+
+        Cells that a hint annotates use the fixed grid so circles and links line up.
+        """
+        game: Game = self.controller.game
+        if game.mark_style == "Fixed Grid" or any(cell == index for cell, _ in hinted):
+            return None
+        corners: set[int] = game.corners[index] if game.shows_corners else set()
+        notes: set[int] = game.notes[index] if game.shows_notes else set()
+        cell: Any = self.cell_rect(index)
+        first: Any = candidate_layout(cell.size.width).digit_rect(cell, 1)
+        inset: tuple[float, float] = (
+            (AK.NSMidX(first) - cell.origin.x) / cell.size.width,
+            (AK.NSMidY(first) - cell.origin.y) / cell.size.height,
+        )
+        return corner_spots(corners, game.corner_slots, len(notes), inset) + center_spots(notes)
+
+    @objc.python_method
     def hint_node_rect(self, node: HintNode, layout: CandidateLayout, scale: float) -> Any:
         """Enclose a link endpoint, keeping grouped candidates as one OR node."""
         rect: Any = layout.digit_rect(self.cell_rect(node.cells[0]), node.digit)
@@ -239,19 +309,23 @@ class SudokuBoard(AK.NSView):
         """Collect answer and candidate ink bounds, excluding a link's endpoints."""
         cell_size: float = self.cell_rect(0).size.width
         obstacles: list[tuple[float, float, float, float]] = []
-        evidence: set[tuple[int, int]] = (
-            self.controller.hint_candidates
-            | self.controller.hint_placements
-            | self.controller.hint_removals
-        )
+        evidence: set[tuple[int, int]] = self.hinted_marks()
         for cell, value in enumerate(self.controller.game.values):
             rect: Any = self.cell_rect(cell)
+            spots: list[MarkSpot] | None = None if value else self.mark_spots(cell, evidence)
+            if spots is not None:
+                for spot in spots:
+                    ink: Any = spot_rect(rect, spot)
+                    obstacles.append(
+                        (AK.NSMinX(ink), AK.NSMinY(ink), AK.NSMaxX(ink), AK.NSMaxY(ink))
+                    )
+                continue
             rects: list[Any] = (
                 [AK.NSInsetRect(rect, cell_size * 0.24, cell_size * 0.2)]
                 if value
                 else [
                     AK.NSInsetRect(layout.digit_rect(rect, digit), cell_size * 0.04, 0)
-                    for digit in self.controller.game.notes[cell]
+                    for digit in self.controller.game.cell_marks(cell)
                     | {digit for index, digit in evidence if index == cell}
                     if (cell, digit) not in endpoints
                 ]
@@ -485,8 +559,42 @@ class SudokuBoard(AK.NSView):
         marker.setLineWidth_(line_width)
         marker.stroke()
 
+    @objc.python_method
+    def draw_spots(self, cell: Any, spots: list[MarkSpot], matching: int, scale: float) -> None:
+        """Draw corner and center marks, with match highlights behind every digit.
+
+        Overlapping highlights are filled as a single shape. Highlights keep their strength
+        behind dimmed marks, so a digit is as easy to find in either type.
+        """
+        theme: Theme = self.controller.theme
+        game: Game = self.controller.game
+        fill: Any = AK.NSBezierPath.bezierPath()
+        highlights: list[Any] = []
+        for spot in spots:
+            if spot.digit == matching:
+                highlight: Any = spot_highlight_rect(cell, spot, scale)
+                highlights.append(highlight)
+                fill.appendBezierPathWithRoundedRect_xRadius_yRadius_(
+                    AK.NSInsetRect(highlight, scale, scale), 3 * scale, 3 * scale
+                )
+        theme.board.matching_candidate_fill.resolve().setFill()
+        fill.fill()
+        if theme.high_contrast:
+            for highlight in highlights:
+                self.draw_match_outline(highlight, scale, candidate=True)
+        layout: CandidateLayout = candidate_layout(cell.size.width)
+        for spot in spots:
+            self.draw_text(
+                str(spot.digit),
+                spot_rect(cell, spot),
+                layout.font_size,
+                theme.board.dimmed_marks.resolve() if game.dims_marks(spot.corner) else theme.text,
+                AK.NSFontWeightBold,
+                candidate=layout,
+            )
+
     def drawRect_(self, dirty: Any) -> None:
-        """Render cell colors, values, fixed-position notes, and hint annotations."""
+        """Render cell colors, values, pencil marks, and hint annotations."""
         if not self.controller:
             return
         scale: float = (self.bounds().size.width - 2) / 588
@@ -502,6 +610,7 @@ class SudokuBoard(AK.NSView):
         removed: set[tuple[int, int]] = self.controller.hint_removals
         evidence: set[tuple[int, int]] = self.controller.hint_candidates
         placed: set[tuple[int, int]] = self.controller.hint_placements
+        hinted: set[tuple[int, int]] = self.hinted_marks()
         accent: Any = theme.accent
         notes_layout: CandidateLayout = candidate_layout(self.cell_rect(0).size.width)
         self.draw_cell_backgrounds(game, prefs, theme)
@@ -532,7 +641,11 @@ class SudokuBoard(AK.NSView):
                         rect, theme.hints.error_text, (1.6 if theme.high_contrast else 1.25) * scale
                     )
             else:
-                shown: set[int] = game.notes[index] | {
+                spots: list[MarkSpot] | None = self.mark_spots(index, hinted)
+                if spots is not None:
+                    self.draw_spots(rect, spots, matching if prefs.highlight_digits else 0, scale)
+                    continue
+                shown: set[int] = game.cell_marks(index) | {
                     d for i, d in removed | placed | evidence if i == index
                 }
                 for digit in sorted(shown):
@@ -540,11 +653,7 @@ class SudokuBoard(AK.NSView):
                     color = theme.text
                     highlighted: bool = prefs.highlight_digits and digit == matching
                     if highlighted:
-                        # Scale the filled area by 75% while preserving the candidate's center.
-                        growth: float = (note_rect.size.width + 2 * scale) * (sqrt(1.75) - 1) / 2
-                        highlight_rect: Any = AK.NSInsetRect(
-                            note_rect, -2 * scale - growth, -2 * scale - growth
-                        )
+                        highlight_rect: Any = match_highlight_rect(note_rect, scale)
                         theme.board.matching_candidate_fill.resolve().setFill()
                         AK.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
                             AK.NSInsetRect(highlight_rect, scale, scale), 3 * scale, 3 * scale
@@ -609,7 +718,7 @@ class SudokuBoard(AK.NSView):
             ((3 if focused else 2) if theme.high_contrast else (2 if focused else 1)) * scale
         )
         outline.stroke()
-        if game.note_mode and not game.color_mode:
+        if game.note_mode and not game.color_mode and game.mark_style == "Fixed Grid":
             rect = self.cell_rect(game.selected)
             theme.board.candidate_guides.resolve().setStroke()
             guides: Any = AK.NSBezierPath.bezierPath()
@@ -934,6 +1043,8 @@ class SudokuBoard(AK.NSView):
             self.controller.refresh()
         elif text.lower() == "n":
             self.controller.toggleNotes_(None)
+        elif text.lower() == "m":
+            self.controller.toggleCorner_(None)
         elif text.lower() == "c":
             self.controller.toggleColor_(None)
         elif text in ("\x7f", "\uf728", "\x08", "0"):
@@ -950,6 +1061,18 @@ class SudokuBoard(AK.NSView):
         """End a Shift-arrow paint action when the Shift key is released."""
         if self.keyboard_painting and not event.modifierFlags() & AK.NSEventModifierFlagShift:
             self.finish_gesture()
+
+    @objc.python_method
+    def marks_label(self, index: int) -> str:
+        """Describe the displayed marks, naming corner marks apart from candidates."""
+        game: Game = self.controller.game
+        label: str = ""
+        if game.shows_corners and game.corners[index]:
+            label += f", corner marks {', '.join(map(str, sorted(game.corners[index])))}"
+        if game.shows_notes and game.notes[index]:
+            name: str = "center marks" if game.mark_style == "Combined" else "candidates"
+            label += f", {name} {', '.join(map(str, sorted(game.notes[index])))}"
+        return label
 
     def accessibilityChildren(self) -> list[Any]:
         """Expose values, notes, colors, and selection to VoiceOver."""
@@ -968,12 +1091,10 @@ class SudokuBoard(AK.NSView):
         game: Game = self.controller.game
         for index, element in enumerate(self.cells):
             value: str = str(game.values[index]) if game.values[index] else "empty"
-            notes: str = ", ".join(map(str, sorted(game.notes[index])))
             label: str = f"{cell_name(index)}, {value}"
             if game.puzzle.givens[index]:
                 label += ", given"
-            if notes:
-                label += f", candidates {notes}"
+            label += self.marks_label(index)
             if game.colors[index]:
                 label += f", {self.controller.theme.annotations.name(game.colors[index])} highlight"
             if game.selected == index:

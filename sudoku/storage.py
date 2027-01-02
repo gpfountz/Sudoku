@@ -18,6 +18,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
+from sudoku.corner_slots import STARTING_SLOTS
 from sudoku.model import COMPLETION_RANKS, Game, Preferences, Puzzle, Snapshot
 
 if TYPE_CHECKING:
@@ -44,12 +45,17 @@ def _read_save_document(path: Path) -> dict[str, Any]:
 
 def snapshot_data(snapshot: Snapshot) -> dict[str, Any]:
     """Convert one immutable board snapshot into JSON-compatible data."""
-    return {
+    data: dict[str, Any] = {
         "values": list(snapshot.values),
         "notes": [sorted(n) for n in snapshot.notes],
         "excluded": [sorted(n) for n in snapshot.excluded],
         "colors": list(snapshot.colors),
     }
+    if any(snapshot.corners):
+        # Boards without corner marks keep the layout that earlier versions wrote.
+        data["corners"] = [sorted(n) for n in snapshot.corners]
+        data["corner_slots"] = list(snapshot.corner_slots)
+    return data
 
 
 def parse_snapshot(data: dict[str, Any], puzzle: Puzzle) -> Snapshot:
@@ -60,8 +66,8 @@ def parse_snapshot(data: dict[str, Any], puzzle: Puzzle) -> Snapshot:
     if any(given and values[i] != given for i, given in enumerate(puzzle.givens)):
         raise ValueError("Saved game modifies givens")
     groups: list[tuple[frozenset[int], ...]] = []
-    for key in ("notes", "excluded"):
-        entries: list[list[int]] = data[key]
+    for key in ("notes", "excluded", "corners"):
+        entries: list[list[int]] = data.get(key, [[]] * 81) if key == "corners" else data[key]
         if len(entries) != 81 or any(
             type(d) is not int or not 1 <= d <= 9 for entry in entries for d in entry
         ):
@@ -80,7 +86,12 @@ def parse_snapshot(data: dict[str, Any], puzzle: Puzzle) -> Snapshot:
         or any(type(color) is not int or not 0 <= color <= 8 for color in colors)
     ):
         raise ValueError("Invalid cell colors")
-    return Snapshot(tuple(values), groups[0], groups[1], tuple(colors))
+    slots: Any = data.get("corner_slots", list(STARTING_SLOTS))
+    if not isinstance(slots, list) or len(slots) != 9:
+        raise ValueError("Invalid corner mark positions")
+    if any(type(slot) is not int or not 0 <= slot < 9 for slot in slots):
+        raise ValueError("Invalid corner mark positions")
+    return Snapshot(tuple(values), groups[0], groups[1], tuple(colors), groups[2], tuple(slots))
 
 
 def game_data(game: Game) -> dict[str, Any]:
@@ -94,6 +105,7 @@ def game_data(game: Game) -> dict[str, Any]:
         "selected": game.selected,
         "active_digit": game.active_digit,
         "note_mode": game.note_mode,
+        "corner_entry": game.corner_entry,
         "color_mode": game.color_mode,
         "active_color": game.active_color,
         "paused": game.paused,
@@ -148,6 +160,7 @@ def game_from_data(data: dict[str, Any], puzzle: Puzzle) -> Game:
     if not 0 <= game.selected < 81 or not 1 <= game.active_digit <= 9:
         raise ValueError("Invalid selection")
     game.note_mode = bool(data["note_mode"])
+    game.corner_entry = None if data.get("corner_entry") is None else bool(data["corner_entry"])
     game.color_mode = bool(data.get("color_mode", False))
     game.active_color = data.get("active_color", 1)
     if type(game.active_color) is not int or not 1 <= game.active_color <= 9:

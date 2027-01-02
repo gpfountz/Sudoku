@@ -60,7 +60,7 @@ def hint_stage_key(game: Game, hint: Hint, stage: int) -> str:
         "hint": asdict(hint),
         "stage": stage,
         "values": game.values,
-        "notes": [sorted(notes) for notes in game.notes],
+        "notes": [sorted(game.cell_marks(index)) for index in range(81)],
         "excluded": [sorted(excluded) for excluded in game.excluded],
     }
     payload: str = json.dumps(state, sort_keys=True, separators=(",", ":"))

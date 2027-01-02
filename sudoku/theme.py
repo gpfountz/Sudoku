@@ -56,6 +56,7 @@ class BoardTheme:
     major_grid: ColorToken
     minor_grid: ColorToken
     candidate_guides: ColorToken
+    dimmed_marks: ColorToken
     cursor_fill: Any
     cursor_outline: Any
 
@@ -154,6 +155,7 @@ def default_theme() -> Theme:
             major_grid=ColorToken(text, 0.60),
             minor_grid=ColorToken(text, 0.36),
             candidate_guides=ColorToken(accent, 0.45),
+            dimmed_marks=ColorToken(text, 0.40),
             cursor_fill=AK.NSColor.blackColor(),
             cursor_outline=AK.NSColor.whiteColor(),
         ),
@@ -260,6 +262,7 @@ def palette_theme(name: str, palette: PalettePair) -> Theme:
             major_grid=ColorToken(ink, 1.0 if contrast else 0.62),
             minor_grid=ColorToken(ink, 0.70 if contrast else 0.42),
             candidate_guides=ColorToken(accent, 0.75 if contrast else 0.48),
+            dimmed_marks=ColorToken(ink, 0.60 if contrast else 0.40),
             cursor_fill=ink,
             cursor_outline=paper,
         ),

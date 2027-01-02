@@ -579,10 +579,10 @@ def invalid_candidate_hint(game: Game) -> Hint | None:
     """Find the first pencil mark ruled out by an answer or an applied elimination."""
     legal: list[set[int]] = candidates(game.values)
     logical: list[set[int]] = game.logical_candidates()
-    for index, notes in enumerate(game.notes):
+    for index in range(81):
         if game.values[index]:
             continue
-        for digit in sorted(notes - logical[index]):
+        for digit in sorted(game.cell_marks(index) - logical[index]):
             blocker: int | None = next(
                 (peer for peer in sorted(PEERS[index]) if game.values[peer] == digit), None
             )
@@ -620,14 +620,21 @@ def invalid_candidate_hint(game: Game) -> Hint | None:
 
 
 def candidate_review(game: Game) -> Hint | None:
-    """Prioritize invalid marks, then find marked cells missing their answer digit."""
+    """Prioritize invalid marks, then find marked cells missing their answer digit.
+
+    Corner marks say where a digit can go, not everything a cell can be, so a cell is never
+    missing a candidate because of them.
+    """
     invalid: Hint | None = invalid_candidate_hint(game)
     if invalid:
         return invalid
     missing: tuple[tuple[int, int], ...] = tuple(
         (index, game.puzzle.solution[index])
         for index, notes in enumerate(game.notes)
-        if not game.values[index] and notes and game.puzzle.solution[index] not in notes
+        if game.shows_notes
+        and not game.values[index]
+        and notes
+        and game.puzzle.solution[index] not in notes
     )
     if not missing:
         return None
@@ -710,6 +717,7 @@ def tier_hints(game: Game, max_chain_links: int | None) -> Iterator[Hint]:
         yield review
         return
     options: list[set[int]] = game.logical_candidates()
+    marks: list[set[int]] = game.pencil_marks()
     seen: set[tuple[tuple[tuple[int, int], ...], tuple[tuple[int, int], ...]]] = set()
     verified: set[tuple[int, int]] = set()
     prerequisites: list[str] = []
@@ -729,7 +737,7 @@ def tier_hints(game: Game, max_chain_links: int | None) -> Iterator[Hint]:
                 absent: tuple[tuple[int, int], ...] = tuple(
                     (index, digit)
                     for index, digit in hint.eliminations
-                    if digit in options[index] and digit not in game.notes[index]
+                    if digit in options[index] and digit not in marks[index]
                 )
                 if set(absent) - pending:
                     pending.update(absent)
@@ -746,7 +754,7 @@ def tier_hints(game: Game, max_chain_links: int | None) -> Iterator[Hint]:
                     removals: list[tuple[int, int]] = [
                         (index, digit)
                         for index, digit in hint.eliminations
-                        if digit in game.notes[index]
+                        if digit in marks[index]
                     ]
                     if not removals:
                         continue
@@ -854,7 +862,7 @@ def hint_steps(game: Game, hint: Hint) -> tuple[HintStep, ...]:
         else tuple(
             (index, digit)
             for index in hint.focus
-            for digit in sorted(options[index] & game.notes[index] & relevant)
+            for digit in sorted(options[index] & game.cell_marks(index) & relevant)
         )
     )
     changes: str = "\n".join(

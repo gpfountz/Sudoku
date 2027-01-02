@@ -11,6 +11,7 @@ import objc
 from Foundation import NSDictionary, NSObject, NSString
 
 from sudoku.controls import DigitButton
+from sudoku.locked_sets import LockedSet, locked_sets
 from sudoku.model import Game
 from sudoku.theme import DEFAULT_THEME, Theme
 
@@ -106,6 +107,7 @@ class CellContextMenu(NSObject):
     board: Any
     index: int
     menu: Any
+    locked: list[LockedSet]
 
     @objc.python_method
     def configure(self, board: Any, index: int) -> None:
@@ -113,14 +115,18 @@ class CellContextMenu(NSObject):
         self.board = board
         self.index = index
         self.menu = None
+        self.locked = []
 
     @objc.python_method
     def build_menu(self) -> Any:
-        """Show answer, candidate, and color choices for the clicked cell."""
+        """Show entry choices for the clicked cell, and any pair or triple it can clear."""
         game: Game = self.board.controller.game
         menu: Any = AK.NSMenu.alloc().initWithTitle_("Cell actions")
         menu.setAutoenablesItems_(False)
-        for mode in ("Answer", "Candidate", "Color"):
+        mark_modes: tuple[str, ...] = (
+            ("Corner", "Center") if game.mark_style == "Combined" else ("Candidate",)
+        )
+        for mode in ("Answer", *mark_modes, "Color"):
             item: Any = AK.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(mode, None, "")
             submenu: Any = self.color_submenu() if mode == "Color" else self.digit_submenu(mode)
             item.setSubmenu_(submenu)
@@ -132,6 +138,16 @@ class CellContextMenu(NSObject):
                 ) and (mode == "Answer" or not game.values[self.index])
             item.setEnabled_(enabled)
             menu.addItem_(item)
+        self.locked = locked_sets(game, self.index)
+        if self.locked:
+            menu.addItem_(AK.NSMenuItem.separatorItem())
+        for position, locked in enumerate(self.locked):
+            clear: Any = AK.NSMenuItem.alloc().initWithTitle_action_keyEquivalent_(
+                locked.title, "clearLocked:", ""
+            )
+            clear.setTarget_(self)
+            clear.setTag_(position)
+            menu.addItem_(clear)
         self.menu = menu
         return menu
 
@@ -141,7 +157,8 @@ class CellContextMenu(NSObject):
         game: Game = self.board.controller.game
         submenu: Any = AK.NSMenu.alloc().initWithTitle_(mode)
         submenu.setAutoenablesItems_(False)
-        action: str = "chooseAnswer:" if mode == "Answer" else "chooseCandidate:"
+        action: str = f"choose{mode}:"
+        corner: bool | None = None if mode == "Candidate" else mode == "Corner"
         selected_items: list[Any] = []
         active_item: Any = None
         for digit in range(1, 10):
@@ -154,7 +171,7 @@ class CellContextMenu(NSObject):
             selected: bool = (
                 game.values[self.index] == digit
                 if mode == "Answer"
-                else digit in game.notes[self.index]
+                else digit in game.entry_marks(corner)[self.index]
             )
             if selected:
                 selected_items.append(item)
@@ -263,12 +280,31 @@ class CellContextMenu(NSObject):
 
     def chooseCandidate_(self, sender: Any) -> None:
         """Toggle a candidate at the clicked empty cell without changing input mode."""
+        self.choose_mark(sender, None)
+
+    def chooseCorner_(self, sender: Any) -> None:
+        """Toggle a corner mark at the clicked empty cell without changing input mode."""
+        self.choose_mark(sender, True)
+
+    def chooseCenter_(self, sender: Any) -> None:
+        """Toggle a center mark at the clicked empty cell without changing input mode."""
+        self.choose_mark(sender, False)
+
+    @objc.python_method
+    def choose_mark(self, sender: Any, corner: bool | None) -> None:
+        """Toggle one mark of the chosen type, or of the only type the style displays."""
         game: Game = self.board.controller.game
         if not game.can_edit_board or game.values[self.index]:
             return
         digit: int = int(sender.tag())
         game.active_digit = digit
-        self.finish_action(game.mark(self.index, digit))
+        self.finish_action(game.mark(self.index, digit, corner=corner))
+
+    def clearLocked_(self, sender: Any) -> None:
+        """Clear a pair's or triple's digits from the marks named by the menu item."""
+        chosen: LockedSet = self.locked[int(sender.tag())]
+        game: Game = self.board.controller.game
+        self.finish_action(game.clear_marks(chosen.targets, chosen.digits, chosen.repeats))
 
     def chooseColor_(self, sender: Any) -> None:
         """Toggle the chosen color on the clicked cell without changing input mode."""

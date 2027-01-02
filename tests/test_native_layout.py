@@ -23,7 +23,7 @@ from Foundation import NSDate, NSProcessInfo, NSRunLoop, NSTimer
 
 from scripts.preview_hint_links import preview_game, preview_hint
 from sudoku.app import SETTINGS_POPUPS, AppController
-from sudoku.board import CandidateLayout, SudokuBoard, candidate_layout
+from sudoku.board import CandidateLayout, SudokuBoard, candidate_layout, spot_highlight_rect
 from sudoku.catalog import Catalog
 from sudoku.celebration import CompletionOverlay
 from sudoku.compatibility import action_bezel_style
@@ -37,12 +37,14 @@ from sudoku.controls import (
     linear_rgb,
     native_accent_filter,
 )
+from sudoku.corner_slots import LAYOUTS
 from sudoku.engine import candidates
 from sudoku.hint_types import HintLink, HintNode, candidate_link
 from sudoku.hints import hint_steps
 from sudoku.history import GameHistoryEntry, HistoryStore
 from sudoku.history_ui import HistoryWindow
 from sudoku.legal import COPYRIGHT_NOTICE, license_text, third_party_text
+from sudoku.mark_layout import MarkSpot, center_spots, corner_spots
 from sudoku.model import LEVELS, Game, Preferences, Puzzle, Snapshot
 from sudoku.player import PuzzleChoice
 from sudoku.puzzle_import import ValidatedImport
@@ -3591,3 +3593,273 @@ def test_slow_auto_complete_animates_on_timers_and_presses_step_up_to_instant(
     finally:
         if run is not None:
             run.stop()
+
+
+def combined_controller(controller: Any) -> Any:
+    """Prepare a controller that can refresh in the Combined mark style."""
+    controller.active_daily_date = None
+    controller.daily_games = {}
+    controller.store = Mock()
+    controller.save = Mock()
+    controller.current_hint = None
+    controller.hint_stage = 0
+    controller.save_problem = ""
+    controller.preferences.mark_style = "Combined"
+    controller.refresh()
+    return controller
+
+
+@pytest.mark.parametrize("width", [400, 520, 1120])
+@pytest.mark.parametrize("native_controller", [False, True], indirect=True)
+def test_combined_modes_split_marks_and_fit(native_controller: Any, width: float) -> None:
+    """Combined offers legible Corner and Center modes that select the marks being entered."""
+    controller: Any = combined_controller(native_controller)
+    game: Game = controller.game
+    mode: Any = controller.controls["mode"]
+    controller.window.setContentSize_((width, 820))
+    controller.layout()
+    assert [str(button.title()) for button in mode.choice_buttons] == [
+        "Answers",
+        "Corner",
+        "Center",
+        "Color",
+    ]
+    for button in mode.choice_buttons:
+        assert button.frame().size.width >= button.intrinsicContentSize().width - 1
+    mode.choice_buttons[1].performClick_(None)
+    assert game.note_mode and game.enters_corners
+    controller.toggleCorner_(None)
+    assert mode.selectedSegment() == 2 and not game.enters_corners
+    controller.toggleNotes_(None)
+    assert mode.selectedSegment() == 0
+    controller.toggleNotes_(None)
+    assert mode.selectedSegment() == 2
+    controller.toggleColor_(None)
+    controller.toggleCorner_(None)
+    assert mode.selectedSegment() == 3 and not game.corner_entry
+    controller.preferences.mark_style = "Center"
+    controller.refresh()
+    assert len(mode.choice_buttons) == 3 and mode.selectedSegment() == 2
+
+
+def test_combined_menu_toggles_each_type(native_controller: Any) -> None:
+    """The cell menu edits corner and center marks without changing the entry mode."""
+    controller: Any = combined_controller(native_controller)
+    game: Game = controller.game
+    context: Any = CellContextMenu.alloc().init()
+    context.configure(controller.board, 1)
+    menu: Any = context.build_menu()
+    assert [item.title() for item in menu.itemArray()] == ["Answer", "Corner", "Center", "Color"]
+    sender: Any = AK.NSMenuItem.alloc().init()
+    sender.setTag_(4)
+    context.chooseCorner_(sender)
+    sender.setTag_(7)
+    context.chooseCenter_(sender)
+    assert game.corners[1] == {4} and game.notes[1] == {7}
+    assert not game.note_mode and not game.corner_entry
+    assert controller.board.marks_label(1) == ", corner marks 4, center marks 7"
+
+
+def test_combined_draws_the_other_type_dimmed(native_controller: Any) -> None:
+    """Every mode fades the type not being entered, following M and the last type used."""
+    controller: Any = combined_controller(native_controller)
+    game: Game = controller.game
+    game.corners[1] = {2}
+    game.notes[1] = {7}
+    board: Any = controller.board
+
+    def opacity(color: Any) -> float:
+        """Resolve an adaptive color and return its rounded opacity."""
+        resolved: Any = color.colorUsingColorSpace_(AK.NSColorSpace.sRGBColorSpace())
+        return round(float(resolved.alphaComponent()), 3)
+
+    def drawn(mode: int) -> dict[str, float]:
+        """Choose an entry mode and return the opacity each mark is drawn with."""
+        controller.controls["mode"].choice_buttons[mode].performClick_(None)
+        board.draw_text = Mock()
+        try:
+            board.draw_spots(board.cell_rect(1), board.mark_spots(1, set()), 0, 1.0)
+            return {call.args[0]: opacity(call.args[3]) for call in board.draw_text.call_args_list}
+        finally:
+            del board.draw_text
+
+    full: float = opacity(controller.theme.text)
+    dimmed: float = opacity(controller.theme.board.dimmed_marks.resolve())
+    assert dimmed < full * 0.6
+    corner_active: dict[str, float] = {"2": full, "7": dimmed}
+    center_active: dict[str, float] = {"2": dimmed, "7": full}
+    assert drawn(0) == center_active
+    controller.toggleCorner_(None)
+    assert drawn(0) == corner_active
+    assert drawn(3) == corner_active
+    assert drawn(2) == center_active
+    assert drawn(0) == center_active
+    assert drawn(3) == center_active
+    assert drawn(1) == corner_active
+
+
+@pytest.mark.parametrize("style", ["Corner", "Center", "Combined"])
+def test_mark_styles_draw_and_hints_use_the_grid(native_controller: Any, style: str) -> None:
+    """Styled cells render at small sizes, and a hinted cell returns to fixed positions."""
+    controller: Any = combined_controller(native_controller)
+    controller.preferences.mark_style = style
+    game: Game = controller.game
+    game.corners[1] = {2, 4}
+    game.notes[1] = {4, 7}
+    controller.window.setContentSize_((400, 600))
+    controller.refresh()
+    board: Any = controller.board
+    bitmap: Any = board.bitmapImageRepForCachingDisplayInRect_(board.bounds())
+    board.cacheDisplayInRect_toBitmapImageRep_(board.bounds(), bitmap)
+    spots: Any = board.mark_spots(1, set())
+    assert [spot.digit for spot in spots] == {
+        "Corner": [2, 4],
+        "Center": [4, 7],
+        "Combined": [2, 4, 4, 7],
+    }[style]
+    assert board.mark_spots(1, {(1, 4)}) is None
+    assert board.mark_spots(2, {(1, 4)}) is not None
+
+
+def test_mark_settings_update_the_board(native_controller: Any) -> None:
+    """Choosing a style applies at once, and the fill choice is active only in Combined."""
+    controller: Any = combined_controller(native_controller)
+    controller.preferences.mark_style = "Fixed Grid"
+    controller.settings_controls = {}
+    controller.build_settings()
+    try:
+        style: Any = controller.settings_controls["mark_style"]
+        fill: Any = controller.settings_controls["combined_fill"]
+        assert not fill.isEnabled()
+        style.selectItemWithTitle_("Combined")
+        controller.preferenceChanged_(style)
+        assert fill.isEnabled() and controller.game.mark_style == "Combined"
+        fill.selectItemWithTitle_("Corner")
+        controller.preferenceChanged_(fill)
+        controller.fill_(None)
+        assert controller.game.corners[1] and not controller.game.notes[1]
+        # Until Corner or Center is picked, entry follows the setting, and M leaves that type.
+        assert controller.game.enters_corners and not controller.game.note_mode
+        assert "corner marks" in str(controller.controls["footer"].stringValue())
+        controller.toggleCorner_(None)
+        assert controller.game.corner_entry is False and not controller.game.enters_corners
+        controller.refresh()
+        assert not controller.game.enters_corners
+    finally:
+        controller.settings_window.close()
+
+
+@pytest.mark.parametrize("cell_size", [32.0, 65.0])
+def test_tight_highlights_keep_their_height_and_spare_neighbors(cell_size: float) -> None:
+    """Long center lists narrow the highlight to its own digit without shortening it."""
+    cell: Any = AK.NSMakeRect(cell_size, cell_size, cell_size, cell_size)
+    scale: float = cell_size * 9 / 588
+    wide: Any = spot_highlight_rect(cell, center_spots({4})[0], scale)
+    spots: list[MarkSpot] = center_spots({1, 3, 4, 6, 8})
+    narrow: Any = spot_highlight_rect(cell, spots[2], scale)
+    assert narrow.size.height == pytest.approx(wide.size.height)
+    assert AK.NSMidX(narrow) == pytest.approx(AK.NSMidX(cell))
+    ink: float = candidate_layout(cell_size).ink_width
+    for neighbor, edge in ((spots[1], AK.NSMinX(narrow)), (spots[3], AK.NSMaxX(narrow))):
+        distance: float = abs(cell.origin.x + neighbor.x * cell_size - edge)
+        assert distance + scale >= ink / 2 - 0.02 * cell_size
+    for position in spots:
+        assert AK.NSContainsRect(cell, spot_highlight_rect(cell, position, scale))
+
+
+@pytest.mark.parametrize("cell_size", [32.0, 65.0])
+def test_row_of_four_highlights_reach_the_neighboring_digits(cell_size: float) -> None:
+    """A highlight among four corner marks ends about where the next digit's ink begins."""
+    cell: Any = AK.NSMakeRect(cell_size, cell_size, cell_size, cell_size)
+    scale: float = cell_size * 9 / 588
+    spots: list[MarkSpot] = corner_spots({1, 2, 3, 4}, LAYOUTS[8])
+    ink: float = candidate_layout(cell_size).ink_width
+    for position, spot in enumerate(spots):
+        # The fill is drawn one scaled point inside this rectangle.
+        drawn: Any = AK.NSInsetRect(spot_highlight_rect(cell, spot, scale), scale, scale)
+        assert AK.NSContainsRect(cell, drawn)
+        for neighbor in spots[max(position - 1, 0) : position + 2]:
+            if neighbor is not spot:
+                center: float = cell.origin.x + neighbor.x * cell_size
+                edge: float = AK.NSMaxX(drawn) if neighbor.x > spot.x else AK.NSMinX(drawn)
+                assert abs(abs(center - edge) - ink / 2) <= 0.025 * cell_size
+
+
+def test_corner_marks_share_the_fixed_grid_positions(native_controller: Any) -> None:
+    """Six corner marks sit exactly where the grid puts its top and bottom rows."""
+    controller: Any = combined_controller(native_controller)
+    board: Any = controller.board
+    controller.game.corners[1] = {1, 2, 3, 7, 8, 9}
+    controller.game.align_corners()
+    cell: Any = board.cell_rect(1)
+    layout: CandidateLayout = candidate_layout(cell.size.width)
+    for spot in board.mark_spots(1, set()):
+        grid: Any = layout.digit_rect(cell, spot.digit)
+        assert cell.origin.x + spot.x * cell.size.width == pytest.approx(AK.NSMidX(grid))
+        assert cell.origin.y + spot.y * cell.size.height == pytest.approx(AK.NSMidY(grid))
+
+
+@pytest.mark.parametrize("style", ["Corner", "Center", "Combined"])
+def test_mark_highlights_match_the_fixed_grid(native_controller: Any, style: str) -> None:
+    """A highlighted mark fills about the same area in every style and stays in its cell."""
+    controller: Any = combined_controller(native_controller)
+    board: Any = controller.board
+    game: Game = controller.game
+    game.selected = 80
+    game.active_digit = 5
+    controller.preferences.highlight_peers = False
+    controller.window.setContentSize_((1120, 820))
+
+    def highlighted(shown: str, cell: int) -> int:
+        """Count pixels in one cell that change when its digit becomes active."""
+        controller.preferences.mark_style = shown
+        captures: list[Any] = []
+        for active in (9, 5):
+            game.active_digit = active
+            controller.refresh()
+            bitmap: Any = board.bitmapImageRepForCachingDisplayInRect_(board.bounds())
+            board.cacheDisplayInRect_toBitmapImageRep_(board.bounds(), bitmap)
+            captures.append(bitmap)
+        ratio: float = captures[0].pixelsWide() / board.bounds().size.width
+        rect: Any = board.cell_rect(cell)
+        return sum(
+            not captures[0].colorAtX_y_(x, y).isEqual_(captures[1].colorAtX_y_(x, y))
+            for x in range(int(rect.origin.x * ratio), int(AK.NSMaxX(rect) * ratio))
+            for y in range(int(rect.origin.y * ratio), int(AK.NSMaxY(rect) * ratio))
+        )
+
+    marks: list[set[int]] = game.corners if style == "Corner" else game.notes
+    game.notes[30] = {5}
+    marks[30] = {5}
+    grid: int = highlighted("Fixed Grid", 30)
+    styled: int = highlighted(style, 30)
+    assert grid > 0
+    assert styled >= grid * 0.95
+    assert highlighted(style, 31) == highlighted(style, 21) == 0
+
+
+def test_cell_menu_clears_around_a_pair(native_controller: Any) -> None:
+    """The menu names the pair's row and box, clears both mark types, and undoes at once."""
+    controller: Any = combined_controller(native_controller)
+    game: Game = controller.game
+    game.notes[3] = {4, 7}
+    game.notes[4] = {4, 7}
+    game.notes[8] = {4, 5}
+    game.corners[13] = {7, 9}
+    before: Snapshot = game.snapshot()
+    context: Any = CellContextMenu.alloc().init()
+    context.configure(controller.board, 3)
+    item: Any = context.build_menu().itemArray()[-1]
+    assert item.title() == "Clear 4 and 7 from the rest of row 1 and box 2"
+    assert item.isEnabled()
+    context.clearLocked_(item)
+    assert game.notes[8] == {5} and game.corners[13] == {9}
+    assert game.notes[3] == game.notes[4] == {4, 7}
+    assert game.undo() and game.snapshot() == before
+    game.notes[8].clear()
+    game.corners[13].clear()
+    game.corners[3] = {4, 7}
+    item = context.build_menu().itemArray()[-1]
+    assert item.title() == "Clear corner marks 4 and 7 from this pair"
+    context.clearLocked_(item)
+    assert not game.corners[3] and game.notes[3] == {4, 7}
