@@ -273,7 +273,7 @@ class SudokuBoard(AK.NSView):
             (AK.NSMidX(first) - cell.origin.x) / cell.size.width,
             (AK.NSMidY(first) - cell.origin.y) / cell.size.height,
         )
-        return corner_spots(corners, len(notes), inset) + center_spots(notes)
+        return corner_spots(corners, game.corner_slots, len(notes), inset) + center_spots(notes)
 
     @objc.python_method
     def hint_node_rect(self, node: HintNode, layout: CandidateLayout, scale: float) -> Any:

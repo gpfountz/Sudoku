@@ -6,10 +6,17 @@
 
 import pytest
 
+from sudoku.corner_slots import STARTING_SLOTS, align_slots
 from sudoku.hints import candidate_review
 from sudoku.mark_layout import MARK_SIZE, PITCH, MarkSpot, center_spots, corner_spots
 from sudoku.model import MARK_STYLES, Game, Preferences, Puzzle, Snapshot
 from sudoku.storage import game_data, game_from_data
+
+
+def lone_cell_spots(count: int, centers: int = 0) -> list[MarkSpot]:
+    """Place the corner marks 1 to ``count`` of a cell that no other cell constrains."""
+    digits: set[int] = set(range(1, count + 1))
+    return corner_spots(digits, align_slots([digits], STARTING_SLOTS), centers)
 
 
 def with_blanks(game: Game, blanks: set[int], style: str) -> Game:
@@ -65,7 +72,7 @@ def test_spots_know_their_type() -> None:
     """Every corner spot is labeled as one, in both corner layouts, and no center spot is."""
     for count in range(1, 10):
         digits: range = range(1, count + 1)
-        assert all(spot.corner for spot in corner_spots(digits))
+        assert all(spot.corner for spot in lone_cell_spots(count))
         assert not any(spot.corner for spot in center_spots(digits))
 
 
@@ -180,7 +187,7 @@ def test_mark_preferences_validate() -> None:
 def test_corner_marks_read_in_order() -> None:
     """Corner digits run left to right along the top edge, then the bottom edge."""
     for count in range(1, 10):
-        spots: list[MarkSpot] = corner_spots(range(1, count + 1))
+        spots: list[MarkSpot] = lone_cell_spots(count)
         assert spots == sorted(spots, key=lambda spot: (spot.y, spot.x))
         assert [spot.digit for spot in spots] == list(range(1, count + 1))
 
@@ -200,13 +207,15 @@ def test_only_closely_spaced_rows_are_tight() -> None:
     for count in range(1, 10):
         digits: range = range(1, count + 1)
         assert {spot.tight for spot in center_spots(digits)} == {count > 3}
-        assert {spot.tight for spot in corner_spots(digits)} == {count > 6}
+        assert {spot.tight for spot in lone_cell_spots(count)} == {count > 6}
 
 
 def test_corner_marks_move_out_only_for_two_center_lines() -> None:
     """Corner marks keep the grid's edge spacing until the center needs a second line."""
     for centers in range(10):
-        spots: list[MarkSpot] = corner_spots({2, 4, 6, 8}, centers, (0.22, 0.21))
+        spots: list[MarkSpot] = corner_spots(
+            {1, 3, 6, 9}, (0, 1, 2, 2, 3, 3, 4, 5, 5), centers, (0.22, 0.21)
+        )
         assert all(min(spot.x, 1 - spot.x) == pytest.approx(0.22) for spot in spots)
         expected: float = 0.21 if centers <= 5 else 0.135
         assert all(min(spot.y, 1 - spot.y) == pytest.approx(expected) for spot in spots)
@@ -228,7 +237,7 @@ def test_marks_never_overlap_or_leave_the_cell() -> None:
     """Every mix of corner and center counts keeps its digits apart and inside the cell."""
     for corners in range(10):
         for centers in range(10):
-            spots: list[MarkSpot] = corner_spots(range(1, corners + 1), centers) + center_spots(
+            spots: list[MarkSpot] = lone_cell_spots(corners, centers) + center_spots(
                 range(1, centers + 1)
             )
             assert len(spots) == corners + centers

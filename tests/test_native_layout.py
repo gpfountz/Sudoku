@@ -3764,6 +3764,7 @@ def test_corner_marks_share_the_fixed_grid_positions(native_controller: Any) -> 
     controller: Any = combined_controller(native_controller)
     board: Any = controller.board
     controller.game.corners[1] = {1, 2, 3, 7, 8, 9}
+    controller.game.align_corners()
     cell: Any = board.cell_rect(1)
     layout: CandidateLayout = candidate_layout(cell.size.width)
     for spot in board.mark_spots(1, set()):

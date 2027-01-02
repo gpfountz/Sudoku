@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
+from sudoku.corner_slots import STARTING_SLOTS, Slots, align_slots
 from sudoku.engine import BOXES, COLUMNS, DIGITS, PEERS, ROWS, UNITS, candidates, conflicts
 from sudoku.theme_names import THEME_NAMES
 
@@ -110,7 +111,8 @@ class Snapshot:
     """One reversible board state, including verified hint eliminations.
 
     ``notes`` lists what a cell can be and is drawn in the Fixed Grid and Center styles.
-    ``corners`` holds the separate corner marks.
+    ``corners`` holds the separate corner marks. ``corner_slots`` is where each digit's corner
+    marks were drawn, so undo puts them back; it is not itself a change to the board.
     """
 
     values: tuple[int, ...]
@@ -118,6 +120,7 @@ class Snapshot:
     excluded: tuple[frozenset[int], ...]
     colors: tuple[int, ...]
     corners: tuple[frozenset[int], ...] = (frozenset(),) * 81
+    corner_slots: Slots = field(default=STARTING_SLOTS, compare=False)
 
 
 @dataclass
@@ -130,6 +133,7 @@ class Game:
     excluded: list[set[int]] = field(default_factory=lambda: [set() for _ in range(81)])
     colors: list[int] = field(default_factory=lambda: [0] * 81)
     corners: list[set[int]] = field(default_factory=lambda: [set() for _ in range(81)])
+    corner_slots: Slots = STARTING_SLOTS
     # The controller copies this from the preferences; it is not part of a saved game.
     mark_style: str = "Fixed Grid"
     corner_entry: bool = False
@@ -164,6 +168,7 @@ class Game:
             tuple(map(frozenset, self.excluded)),
             tuple(self.colors),
             tuple(map(frozenset, self.corners)),
+            self.corner_slots,
         )
 
     def restore(self, state: Snapshot) -> None:
@@ -173,10 +178,18 @@ class Game:
         self.excluded = list(map(set, state.excluded))
         self.colors = list(state.colors)
         self.corners = list(map(set, state.corners))
+        self.corner_slots = state.corner_slots
+        self.align_corners()
+
+    def align_corners(self) -> None:
+        """Move digits' corner marks only as needed to line up and read in order everywhere."""
+        self.corner_slots = align_slots(self.corners, self.corner_slots)
 
     def _record(self, before: Snapshot) -> bool:
         """Record changed content unless a larger painting transaction owns it."""
         changed: bool = before != self.snapshot()
+        if changed:
+            self.align_corners()
         if changed and self._group is None:
             self.undo_stack.append(before)
             self.undo_stack = self.undo_stack[-200:]

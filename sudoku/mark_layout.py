@@ -7,6 +7,8 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 
+from sudoku.corner_slots import Slots, uses_own_slots
+
 # Every mark uses the Fixed Grid font size, as a share of the cell.
 MARK_SIZE: float = 0.25
 # The distance between neighboring digits in a row.
@@ -21,6 +23,9 @@ ROW_LIMIT: int = 5
 GRID_INSET: tuple[float, float] = (0.21, 0.205)
 # Corner marks move out to this inset only to clear two lines of center marks.
 CROWDED_INSET: float = 0.135
+# Columns when every digit has its own corner slot: 1 to 5 above 6 to 9.
+OWN_TOP: tuple[float, ...] = tuple(0.5 + PITCH * step for step in (-2, -1, 0, 1, 2))
+OWN_BOTTOM: tuple[float, ...] = tuple(0.15 + 0.7 * step / 3 for step in range(4))
 CENTER_ROWS: tuple[float, float] = (0.38, 0.62)
 
 
@@ -35,46 +40,37 @@ class MarkSpot:
     corner: bool = False
 
 
-def row_spots(
-    digits: list[int], y: float, pitch: float = PITCH, corner: bool = False
-) -> list[MarkSpot]:
+def row_spots(digits: list[int], y: float, pitch: float = PITCH) -> list[MarkSpot]:
     """Center one row of up to five digits."""
     start: float = 0.5 - (len(digits) - 1) * pitch / 2
     return [
-        MarkSpot(digit, start + position * pitch, y, pitch == PITCH, corner)
+        MarkSpot(digit, start + position * pitch, y, pitch == PITCH)
         for position, digit in enumerate(digits)
     ]
 
 
 def corner_spots(
-    digits: Iterable[int], centers: int = 0, inset: tuple[float, float] = GRID_INSET
+    digits: Iterable[int],
+    slots: Slots,
+    centers: int = 0,
+    inset: tuple[float, float] = GRID_INSET,
 ) -> list[MarkSpot]:
-    """Put up to six marks in the corners and edges, or split more between two full rows.
+    """Put each mark in its digit's slot, along the top edge and then the bottom edge.
 
-    Marks sit as far from the edges as in the fixed grid, unless the cell's ``centers``
-    need two lines. Corners fill first, then the middles of the top and bottom edges, and
-    marks always read in order, left to right along the top and then the bottom.
+    Six shared slots sit in the corners and edge middles, as far from the edges as in the fixed
+    grid. Nine slots fill two closer rows, 1 to 5 above 6 to 9. Either way, marks move toward the
+    top and bottom edges when the cell's ``centers`` need two lines.
     """
     left, top = inset
     if centers > ROW_LIMIT:
         top = CROWDED_INSET
-    columns: dict[int, tuple[float, ...]] = {
-        0: (),
-        1: (left,),
-        2: (left, 1 - left),
-        3: (left, 0.5, 1 - left),
-    }
-    ordered: list[int] = sorted(digits)
-    half: int = max(min(len(ordered), 2), (len(ordered) + 1) // 2)
-    if len(ordered) <= 6:
-        return [
-            MarkSpot(digit, x, y, corner=True)
-            for row, y in ((ordered[:half], top), (ordered[half:], 1 - top))
-            for digit, x in zip(row, columns[len(row)], strict=True)
-        ]
-    return row_spots(ordered[:half], top, corner=True) + row_spots(
-        ordered[half:], 1 - top, corner=True
-    )
+    own: bool = uses_own_slots(slots)
+    upper: tuple[float, ...] = OWN_TOP if own else (left, 0.5, 1 - left)
+    lower: tuple[float, ...] = OWN_BOTTOM if own else upper
+    places: list[tuple[float, float]] = [(x, top) for x in upper] + [(x, 1 - top) for x in lower]
+    return [
+        MarkSpot(digit, *places[slots[digit - 1]], own, corner=True) for digit in sorted(digits)
+    ]
 
 
 def center_spots(digits: Iterable[int]) -> list[MarkSpot]:

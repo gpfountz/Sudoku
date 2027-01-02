@@ -18,6 +18,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
 
+from sudoku.corner_slots import STARTING_SLOTS
 from sudoku.model import COMPLETION_RANKS, Game, Preferences, Puzzle, Snapshot
 
 if TYPE_CHECKING:
@@ -53,6 +54,7 @@ def snapshot_data(snapshot: Snapshot) -> dict[str, Any]:
     if any(snapshot.corners):
         # Boards without corner marks keep the layout that earlier versions wrote.
         data["corners"] = [sorted(n) for n in snapshot.corners]
+        data["corner_slots"] = list(snapshot.corner_slots)
     return data
 
 
@@ -84,7 +86,12 @@ def parse_snapshot(data: dict[str, Any], puzzle: Puzzle) -> Snapshot:
         or any(type(color) is not int or not 0 <= color <= 8 for color in colors)
     ):
         raise ValueError("Invalid cell colors")
-    return Snapshot(tuple(values), groups[0], groups[1], tuple(colors), groups[2])
+    slots: Any = data.get("corner_slots", list(STARTING_SLOTS))
+    if not isinstance(slots, list) or len(slots) != 9:
+        raise ValueError("Invalid corner mark positions")
+    if any(type(slot) is not int or not 0 <= slot < 9 for slot in slots):
+        raise ValueError("Invalid corner mark positions")
+    return Snapshot(tuple(values), groups[0], groups[1], tuple(colors), groups[2], tuple(slots))
 
 
 def game_data(game: Game) -> dict[str, Any]:

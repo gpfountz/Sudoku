@@ -65,11 +65,17 @@ and `7 8 9` on the bottom.
 | Style | Appearance | Usual meaning |
 | --- | --- | --- |
 | **Fixed Grid** (default) | Each digit has its own spot in a 3×3 layout | What the cell can be |
-| **Corner** | Digits in the corners, then along the top and bottom edges | Where a digit can go in a box |
+| **Corner** | Digits in the corners and along the top and bottom edges | Where a digit can go in a box |
 | **Center** | Digits bunched in the middle, such as 47 | What the cell can be |
 | **Combined** | Corner and center marks in the same cell | Both |
 
 Marks are the same size in every style. Six or more center marks split into two centered lines.
+
+Corner marks line up: a digit has the same position in every cell, and the marks in a cell read in
+number order from top left to bottom right. Digits that never share a cell may share a position, so a
+new mark sometimes moves another digit's corner marks across the whole board. Undoing the mark moves
+them back. When six positions cannot keep every cell in order, the board changes to two closer rows,
+1 to 5 along the top and 6 to 9 along the bottom, until enough marks are gone.
 
 Fixed Grid and Center show the same marks, so switching between them only changes their appearance.
 Corner marks are kept separately. Marks that the current style does not show stay saved and return
