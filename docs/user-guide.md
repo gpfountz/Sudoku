@@ -181,7 +181,7 @@ in Full Screen restores that mode; leaving Full Screen before closing restores a
 | Command-I | Import a puzzle from the clipboard or an image file |
 | Command-P | Pause / resume |
 | Command-comma | Settings |
-| Escape | Dismiss hint highlights |
+| Escape | Dismiss hint highlights, or close Settings |
 
 ## Import puzzles
 
@@ -306,10 +306,11 @@ until the next new puzzle begins another cycle. Older attempts absent from Histo
 
 ## Settings and appearance
 
-Open **Sudoku → Settings…** or press **Command-comma**. Settings includes **System**, **Light**,
-and **Dark** appearance, themes, matching-digit and row/column/box highlighting, candidate dragging
-in answer mode, note cleanup, Auto Complete speed (Instant, Fast, Medium, or Slow), mark style, timer
-visibility, and daily-game difficulty limits. System appearance is the default.
+Open **Sudoku → Settings…** or press **Command-comma**, and press **Escape** to close the window.
+Settings includes **System**, **Light**, and **Dark** appearance, themes, matching-digit and
+row/column/box highlighting, candidate dragging in answer mode, note cleanup, Auto Complete speed
+(Instant, Fast, Medium, or Slow), mark style, timer visibility, and daily-game difficulty limits.
+System appearance is the default.
 
 Turn on **Play game sounds** to hear a completion chime and an incorrect-answer buzzer. The buzzer
 follows **Show errors**, so it sounds for duplicate digits in Rule Conflicts mode, or for incorrect

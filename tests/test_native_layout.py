@@ -1408,6 +1408,54 @@ def test_settings_menu_mouse_and_accessibility_choices_send_one_action(
         controller.settings_window.close()
 
 
+@pytest.mark.parametrize("focused", [None, "appearance", "game_sounds"])
+def test_escape_closes_settings(native_controller: Any, focused: str | None) -> None:
+    """Escape closes Settings whatever has focus, and Settings can be opened again."""
+    controller: Any = native_controller
+    application: Any = AK.NSApplication.sharedApplication()
+    controller.settings_controls = {}
+    controller.save = Mock()
+    controller.settings_(None)
+    window: Any = controller.settings_window
+    preferences: Preferences = replace(controller.preferences)
+    make_event: Any = getattr(  # noqa: B009 - split the long Cocoa selector for readability.
+        AK.NSEvent,
+        "keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_"
+        "characters_charactersIgnoringModifiers_isARepeat_keyCode_",
+    )
+    try:
+        application.activate()
+        assert wait_for_native_state(
+            application,
+            lambda: bool(application.isActive() and window.isKeyWindow()),
+            settle=0.3,  # AppKit turns Escape into cancelOperation: only in the key window.
+        ), "Settings did not become the key window"
+        assert window.makeFirstResponder_(
+            controller.settings_controls[focused] if focused is not None else None
+        )
+        application.sendEvent_(
+            make_event(
+                AK.NSEventTypeKeyDown,
+                (0, 0),
+                0,
+                NSProcessInfo.processInfo().systemUptime(),
+                window.windowNumber(),
+                None,
+                "\x1b",
+                "\x1b",
+                False,
+                53,
+            )
+        )
+        assert not window.isVisible()
+        assert controller.preferences == preferences
+        controller.save.assert_not_called()
+        controller.settings_(None)
+        assert controller.settings_window is window and window.isVisible()
+    finally:
+        window.close()
+
+
 def discard_menu_test_input(application: Any) -> None:
     """Discard queued input left behind by a previous native menu test."""
     input_mask: int = (

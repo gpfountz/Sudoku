@@ -88,6 +88,14 @@ class TimerHandle:
         self.timer.invalidate()
 
 
+class SettingsWindow(AK.NSWindow):
+    """Close Settings with Escape as well as its close button."""
+
+    def cancelOperation_(self, sender: Any) -> None:
+        """Close when Escape or Command-period reaches the window unhandled."""
+        self.performClose_(sender)
+
+
 class AppController(NSObject):
     """Coordinate native controls, the independent model, and durable local saves."""
 
@@ -1801,7 +1809,7 @@ class AppController(NSObject):
     @objc.python_method
     def build_settings(self) -> None:
         """Construct labeled Cocoa appearance, theme, and assistance preferences."""
-        self.settings_window = AK.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
+        self.settings_window = SettingsWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             AK.NSMakeRect(0, 0, 470, 776),
             AK.NSWindowStyleMaskTitled | AK.NSWindowStyleMaskClosable,
             AK.NSBackingStoreBuffered,
@@ -2000,7 +2008,7 @@ class AppController(NSObject):
             "Command-A: auto complete\nCommand-F: fill candidates\n"
             "Command-P: pause / resume\nCommand-N: new game\n"
             "Command-D: today’s daily game\nCommand-I: import puzzle\n"
-            "Command-comma: settings\n"
+            "Command-comma: settings (Escape closes the window)\n"
             "Escape: dismiss hint highlights or stop a slow Auto Complete\n\n"
             "Right-click a puzzle cell for Answer, Candidate, and Color actions. "
             "Choose an answer or candidate digit, or choose from the 3×3 color palette; "
