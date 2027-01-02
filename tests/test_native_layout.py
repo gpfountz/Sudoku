@@ -37,13 +37,14 @@ from sudoku.controls import (
     linear_rgb,
     native_accent_filter,
 )
+from sudoku.corner_slots import LAYOUTS
 from sudoku.engine import candidates
 from sudoku.hint_types import HintLink, HintNode, candidate_link
 from sudoku.hints import hint_steps
 from sudoku.history import GameHistoryEntry, HistoryStore
 from sudoku.history_ui import HistoryWindow
 from sudoku.legal import COPYRIGHT_NOTICE, license_text, third_party_text
-from sudoku.mark_layout import MarkSpot, center_spots
+from sudoku.mark_layout import MarkSpot, center_spots, corner_spots
 from sudoku.model import LEVELS, Game, Preferences, Puzzle, Snapshot
 from sudoku.player import PuzzleChoice
 from sudoku.puzzle_import import ValidatedImport
@@ -3764,6 +3765,24 @@ def test_tight_highlights_keep_their_height_and_spare_neighbors(cell_size: float
         assert distance + scale >= ink / 2 - 0.02 * cell_size
     for position in spots:
         assert AK.NSContainsRect(cell, spot_highlight_rect(cell, position, scale))
+
+
+@pytest.mark.parametrize("cell_size", [32.0, 65.0])
+def test_row_of_four_highlights_reach_the_neighboring_digits(cell_size: float) -> None:
+    """A highlight among four corner marks ends about where the next digit's ink begins."""
+    cell: Any = AK.NSMakeRect(cell_size, cell_size, cell_size, cell_size)
+    scale: float = cell_size * 9 / 588
+    spots: list[MarkSpot] = corner_spots({1, 2, 3, 4}, LAYOUTS[8])
+    ink: float = candidate_layout(cell_size).ink_width
+    for position, spot in enumerate(spots):
+        # The fill is drawn one scaled point inside this rectangle.
+        drawn: Any = AK.NSInsetRect(spot_highlight_rect(cell, spot, scale), scale, scale)
+        assert AK.NSContainsRect(cell, drawn)
+        for neighbor in spots[max(position - 1, 0) : position + 2]:
+            if neighbor is not spot:
+                center: float = cell.origin.x + neighbor.x * cell_size
+                edge: float = AK.NSMaxX(drawn) if neighbor.x > spot.x else AK.NSMinX(drawn)
+                assert abs(abs(center - edge) - ink / 2) <= 0.025 * cell_size
 
 
 def test_corner_marks_share_the_fixed_grid_positions(native_controller: Any) -> None:

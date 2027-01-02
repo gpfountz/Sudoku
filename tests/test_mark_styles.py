@@ -8,7 +8,15 @@ import pytest
 
 from sudoku.corner_slots import STARTING_SLOTS, align_slots
 from sudoku.hints import candidate_review
-from sudoku.mark_layout import MARK_SIZE, PITCH, MarkSpot, center_spots, corner_spots
+from sudoku.mark_layout import (
+    FOUR_HIGHLIGHT,
+    MARK_SIZE,
+    PITCH,
+    TIGHT_HIGHLIGHT,
+    MarkSpot,
+    center_spots,
+    corner_spots,
+)
 from sudoku.model import MARK_STYLES, Game, Preferences, Puzzle, Snapshot
 from sudoku.storage import game_data, game_from_data
 
@@ -217,12 +225,17 @@ def test_short_center_lists_leave_room_for_a_highlight() -> None:
     assert gaps[4] == pytest.approx(gaps[5]) == pytest.approx(PITCH)
 
 
-def test_only_closely_spaced_rows_are_tight() -> None:
-    """Long center lists and full corner rows narrow their highlights; others do not."""
+def test_closer_rows_narrow_their_highlights() -> None:
+    """Highlights narrow in long center lists and closer corner rows, least in rows of four."""
     for count in range(1, 10):
         digits: range = range(1, count + 1)
-        assert {spot.tight for spot in center_spots(digits)} == {count > 3}
-        assert {spot.tight for spot in lone_cell_spots(count)} == {count > 6}
+        center: float | None = TIGHT_HIGHLIGHT if count > 3 else None
+        assert {spot.highlight for spot in center_spots(digits)} == {center}
+        corners: list[float | None] = [spot.highlight for spot in lone_cell_spots(count)]
+        if count == 9:
+            assert corners == [TIGHT_HIGHLIGHT] * 5 + [FOUR_HIGHLIGHT] * 4
+        else:
+            assert set(corners) == {FOUR_HIGHLIGHT if count > 6 else None}
 
 
 def test_corner_marks_move_out_only_for_two_center_lines() -> None:

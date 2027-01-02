@@ -19,7 +19,6 @@ from sudoku.hint_types import HintLink, HintNode
 from sudoku.mark_layout import (
     MARK_SIZE,
     PITCH,
-    TIGHT_HIGHLIGHT,
     MarkSpot,
     center_spots,
     corner_spots,
@@ -104,13 +103,13 @@ def spot_rect(cell: Any, spot: MarkSpot) -> Any:
 
 
 def spot_highlight_rect(cell: Any, spot: MarkSpot, scale: float) -> Any:
-    """Match the fixed grid's highlight, narrowed in tight rows and kept inside the cell."""
+    """Match the fixed grid's highlight, narrowed in closer rows and kept inside the cell."""
     digit: Any = spot_rect(cell, spot)
     highlight: Any = match_highlight_rect(
         mark_rect(cell, AK.NSMidX(digit), AK.NSMidY(digit)), scale
     )
-    if spot.tight:
-        width: float = TIGHT_HIGHLIGHT * cell.size.width + 2 * scale
+    if spot.highlight is not None:
+        width: float = spot.highlight * cell.size.width + 2 * scale
         highlight = AK.NSInsetRect(highlight, (highlight.size.width - width) / 2, 0)
     return AK.NSIntersectionRect(highlight, cell)
 

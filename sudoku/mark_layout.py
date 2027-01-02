@@ -18,6 +18,8 @@ SPREAD_PITCH: float = 0.27
 SPREAD_LIMIT: int = 3
 # Highlights in closely spaced rows are this wide, which ends them at the next digit.
 TIGHT_HIGHLIGHT: float = 0.19
+# The same for the wider spacing of four corner marks in a row.
+FOUR_HIGHLIGHT: float = 0.28
 ROW_LIMIT: int = 5
 # About where the fixed grid centers its first digit; the board passes the measured position.
 GRID_INSET: tuple[float, float] = (0.21, 0.205)
@@ -31,12 +33,12 @@ CENTER_ROWS: tuple[float, float] = (0.38, 0.62)
 
 @dataclass(frozen=True)
 class MarkSpot:
-    """Place one digit by its center, noting its type and whether neighbors crowd it."""
+    """Place one digit by its center, noting its type and any narrowed highlight width."""
 
     digit: int
     x: float
     y: float
-    tight: bool = False
+    highlight: float | None = None
     corner: bool = False
 
 
@@ -44,7 +46,7 @@ def row_spots(digits: list[int], y: float, pitch: float = PITCH) -> list[MarkSpo
     """Center one row of up to five digits."""
     start: float = 0.5 - (len(digits) - 1) * pitch / 2
     return [
-        MarkSpot(digit, start + position * pitch, y, pitch == PITCH)
+        MarkSpot(digit, start + position * pitch, y, TIGHT_HIGHLIGHT if pitch == PITCH else None)
         for position, digit in enumerate(digits)
     ]
 
@@ -67,11 +69,11 @@ def corner_spots(
     count: int = slot_count(slots)
     lower: tuple[float, ...] = (left, 0.5, 1 - left) if count == 6 else FOUR_COLUMNS
     upper: tuple[float, ...] = FIVE_COLUMNS if count == 9 else lower
-    places: list[tuple[float, float]] = [(x, top) for x in upper] + [(x, 1 - top) for x in lower]
-    return [
-        MarkSpot(digit, *places[slots[digit - 1]], count > 6, corner=True)
-        for digit in sorted(digits)
-    ]
+    wide: float | None = None if count == 6 else FOUR_HIGHLIGHT
+    places: list[tuple[float, float, float | None]] = [
+        (x, top, TIGHT_HIGHLIGHT if count == 9 else wide) for x in upper
+    ] + [(x, 1 - top, wide) for x in lower]
+    return [MarkSpot(digit, *places[slots[digit - 1]], corner=True) for digit in sorted(digits)]
 
 
 def center_spots(digits: Iterable[int]) -> list[MarkSpot]:
