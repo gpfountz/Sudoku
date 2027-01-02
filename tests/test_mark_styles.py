@@ -47,18 +47,18 @@ def test_entry_edits_the_displayed_or_chosen_marks(
 
 @pytest.mark.parametrize("corner_entry", [False, True])
 def test_combined_dims_only_the_type_not_being_entered(game: Game, corner_entry: bool) -> None:
-    """Mark entry in Combined dims the other type; other modes and styles dim nothing."""
-    game.mark_style = "Combined"
+    """Combined dims the other type in every entry mode, and other styles dim nothing."""
     game.corner_entry = corner_entry
-    assert not game.dims_marks(True) and not game.dims_marks(False)
-    game.note_mode = True
-    assert game.dims_marks(not corner_entry) and not game.dims_marks(corner_entry)
-    game.color_mode = True
-    assert not game.dims_marks(True) and not game.dims_marks(False)
-    game.color_mode = False
-    for style in ("Fixed Grid", "Corner", "Center"):
+    for style in ("Combined", "Fixed Grid", "Corner", "Center"):
         game.mark_style = style
-        assert not game.dims_marks(True) and not game.dims_marks(False)
+        for game.note_mode, game.color_mode in (
+            (False, False),
+            (True, False),
+            (False, True),
+            (True, True),
+        ):
+            assert game.dims_marks(not corner_entry) == (style == "Combined")
+            assert not game.dims_marks(corner_entry)
 
 
 def test_spots_know_their_type() -> None:

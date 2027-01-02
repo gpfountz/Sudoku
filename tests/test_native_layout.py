@@ -3660,7 +3660,7 @@ def test_combined_menu_toggles_each_type(native_controller: Any) -> None:
 
 
 def test_combined_draws_the_other_type_dimmed(native_controller: Any) -> None:
-    """Corner and Center modes each fade the other type's ink; Answers mode fades neither."""
+    """Every mode fades the type not being entered, following M and the last type used."""
     controller: Any = combined_controller(native_controller)
     game: Game = controller.game
     game.corners[1] = {2}
@@ -3685,10 +3685,16 @@ def test_combined_draws_the_other_type_dimmed(native_controller: Any) -> None:
     full: float = opacity(controller.theme.text)
     dimmed: float = opacity(controller.theme.board.dimmed_marks.resolve())
     assert dimmed < full * 0.6
-    assert drawn(0) == {"2": full, "7": full}
-    assert drawn(1) == {"2": full, "7": dimmed}
-    assert drawn(2) == {"2": dimmed, "7": full}
-    assert drawn(3) == {"2": full, "7": full}
+    corner_active: dict[str, float] = {"2": full, "7": dimmed}
+    center_active: dict[str, float] = {"2": dimmed, "7": full}
+    assert drawn(0) == center_active
+    controller.toggleCorner_(None)
+    assert drawn(0) == corner_active
+    assert drawn(3) == corner_active
+    assert drawn(2) == center_active
+    assert drawn(0) == center_active
+    assert drawn(3) == center_active
+    assert drawn(1) == corner_active
 
 
 @pytest.mark.parametrize("style", ["Corner", "Center", "Combined"])

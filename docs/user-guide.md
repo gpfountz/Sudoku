@@ -76,11 +76,11 @@ Corner marks are kept separately. Marks that the current style does not show sta
 when you switch back; entering an answer still removes its digit from hidden marks.
 
 In Combined, the entry modes are **Answers**, **Corner**, **Center**, and **Color**. **M** switches
-between Corner and Center, including for dragging in Answers mode, and **N** switches between Answers
-and the type used last. In Corner mode the center marks are dimmed, and in Center mode the corner
-marks are dimmed; in Answers and Color modes both appear at full strength. The right-click menu
-lists Corner and Center separately, and **Erase** clears both. While a hint marks digits in a cell,
-that cell temporarily uses the fixed grid.
+between Corner and Center, including for dragging in Answers mode, and **N** switches between
+Answers and the type used last. The type that mark entry would not change is dimmed in every mode,
+so in Answers mode the brighter marks are the type that dragging adds. Color mode keeps the dimming
+from the mode you left. The right-click menu lists Corner and Center separately, and **Erase**
+clears both. While a hint marks digits in a cell, that cell temporarily uses the fixed grid.
 
 #### Clearing around a pair or triple
 
