@@ -77,8 +77,10 @@ when you switch back; entering an answer still removes its digit from hidden mar
 
 In Combined, the entry modes are **Answers**, **Corner**, **Center**, and **Color**. **M** switches
 between Corner and Center, including for dragging in Answers mode, and **N** switches between Answers
-and the type used last. The right-click menu lists Corner and Center separately, and **Erase** clears
-both. While a hint marks digits in a cell, that cell temporarily uses the fixed grid.
+and the type used last. In Corner mode the center marks are dimmed, and in Center mode the corner
+marks are dimmed; in Answers and Color modes both appear at full strength. The right-click menu
+lists Corner and Center separately, and **Erase** clears both. While a hint marks digits in a cell,
+that cell temporarily uses the fixed grid.
 
 #### Clearing around a pair or triple
 

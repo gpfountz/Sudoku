@@ -26,19 +26,22 @@ CENTER_ROWS: tuple[float, float] = (0.38, 0.62)
 
 @dataclass(frozen=True)
 class MarkSpot:
-    """Place one digit by its center, noting whether neighbors leave it little room."""
+    """Place one digit by its center, noting its type and whether neighbors crowd it."""
 
     digit: int
     x: float
     y: float
     tight: bool = False
+    corner: bool = False
 
 
-def row_spots(digits: list[int], y: float, pitch: float = PITCH) -> list[MarkSpot]:
+def row_spots(
+    digits: list[int], y: float, pitch: float = PITCH, corner: bool = False
+) -> list[MarkSpot]:
     """Center one row of up to five digits."""
     start: float = 0.5 - (len(digits) - 1) * pitch / 2
     return [
-        MarkSpot(digit, start + position * pitch, y, pitch == PITCH)
+        MarkSpot(digit, start + position * pitch, y, pitch == PITCH, corner)
         for position, digit in enumerate(digits)
     ]
 
@@ -65,11 +68,13 @@ def corner_spots(
     half: int = max(min(len(ordered), 2), (len(ordered) + 1) // 2)
     if len(ordered) <= 6:
         return [
-            MarkSpot(digit, x, y)
+            MarkSpot(digit, x, y, corner=True)
             for row, y in ((ordered[:half], top), (ordered[half:], 1 - top))
             for digit, x in zip(row, columns[len(row)], strict=True)
         ]
-    return row_spots(ordered[:half], top) + row_spots(ordered[half:], 1 - top)
+    return row_spots(ordered[:half], top, corner=True) + row_spots(
+        ordered[half:], 1 - top, corner=True
+    )
 
 
 def center_spots(digits: Iterable[int]) -> list[MarkSpot]:

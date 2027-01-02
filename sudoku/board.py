@@ -564,9 +564,11 @@ class SudokuBoard(AK.NSView):
     def draw_spots(self, cell: Any, spots: list[MarkSpot], matching: int, scale: float) -> None:
         """Draw corner and center marks, with match highlights behind every digit.
 
-        Overlapping highlights are filled as a single shape.
+        Overlapping highlights are filled as a single shape. Highlights keep their strength
+        behind dimmed marks, so a digit is as easy to find in either type.
         """
         theme: Theme = self.controller.theme
+        game: Game = self.controller.game
         fill: Any = AK.NSBezierPath.bezierPath()
         highlights: list[Any] = []
         for spot in spots:
@@ -587,7 +589,7 @@ class SudokuBoard(AK.NSView):
                 str(spot.digit),
                 spot_rect(cell, spot),
                 layout.font_size,
-                theme.text,
+                theme.board.dimmed_marks.resolve() if game.dims_marks(spot.corner) else theme.text,
                 AK.NSFontWeightBold,
                 candidate=layout,
             )

@@ -45,6 +45,30 @@ def test_entry_edits_the_displayed_or_chosen_marks(
     assert not game.corners[1] and not game.notes[1]
 
 
+@pytest.mark.parametrize("corner_entry", [False, True])
+def test_combined_dims_only_the_type_not_being_entered(game: Game, corner_entry: bool) -> None:
+    """Mark entry in Combined dims the other type; other modes and styles dim nothing."""
+    game.mark_style = "Combined"
+    game.corner_entry = corner_entry
+    assert not game.dims_marks(True) and not game.dims_marks(False)
+    game.note_mode = True
+    assert game.dims_marks(not corner_entry) and not game.dims_marks(corner_entry)
+    game.color_mode = True
+    assert not game.dims_marks(True) and not game.dims_marks(False)
+    game.color_mode = False
+    for style in ("Fixed Grid", "Corner", "Center"):
+        game.mark_style = style
+        assert not game.dims_marks(True) and not game.dims_marks(False)
+
+
+def test_spots_know_their_type() -> None:
+    """Every corner spot is labeled as one, in both corner layouts, and no center spot is."""
+    for count in range(1, 10):
+        digits: range = range(1, count + 1)
+        assert all(spot.corner for spot in corner_spots(digits))
+        assert not any(spot.corner for spot in center_spots(digits))
+
+
 def test_answers_clean_both_types_and_undo_restores_them(game: Game) -> None:
     """Placing a digit clears its cell and peers in both lists, including hidden marks."""
     game.mark(1, 3, corner=True)

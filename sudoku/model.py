@@ -211,6 +211,15 @@ class Game:
         """Report whether mark entry currently edits corner marks."""
         return self.mark_style == "Corner" or (self.mark_style == "Combined" and self.corner_entry)
 
+    def dims_marks(self, corner: bool) -> bool:
+        """Report whether Combined entry of one mark type should dim the given other type."""
+        return (
+            self.mark_style == "Combined"
+            and self.note_mode
+            and not self.color_mode
+            and corner != self.corner_entry
+        )
+
     def entry_marks(self, corner: bool | None = None) -> list[set[int]]:
         """Return the marks that entry edits, or the explicitly chosen type."""
         return self.corners if (self.enters_corners if corner is None else corner) else self.notes

@@ -3611,6 +3611,38 @@ def test_combined_menu_toggles_each_type(native_controller: Any) -> None:
     assert controller.board.marks_label(1) == ", corner marks 4, center marks 7"
 
 
+def test_combined_draws_the_other_type_dimmed(native_controller: Any) -> None:
+    """Corner and Center modes each fade the other type's ink; Answers mode fades neither."""
+    controller: Any = combined_controller(native_controller)
+    game: Game = controller.game
+    game.corners[1] = {2}
+    game.notes[1] = {7}
+    board: Any = controller.board
+
+    def opacity(color: Any) -> float:
+        """Resolve an adaptive color and return its rounded opacity."""
+        resolved: Any = color.colorUsingColorSpace_(AK.NSColorSpace.sRGBColorSpace())
+        return round(float(resolved.alphaComponent()), 3)
+
+    def drawn(mode: int) -> dict[str, float]:
+        """Choose an entry mode and return the opacity each mark is drawn with."""
+        controller.controls["mode"].choice_buttons[mode].performClick_(None)
+        board.draw_text = Mock()
+        try:
+            board.draw_spots(board.cell_rect(1), board.mark_spots(1, set()), 0, 1.0)
+            return {call.args[0]: opacity(call.args[3]) for call in board.draw_text.call_args_list}
+        finally:
+            del board.draw_text
+
+    full: float = opacity(controller.theme.text)
+    dimmed: float = opacity(controller.theme.board.dimmed_marks.resolve())
+    assert dimmed < full * 0.6
+    assert drawn(0) == {"2": full, "7": full}
+    assert drawn(1) == {"2": full, "7": dimmed}
+    assert drawn(2) == {"2": dimmed, "7": full}
+    assert drawn(3) == {"2": full, "7": full}
+
+
 @pytest.mark.parametrize("style", ["Corner", "Center", "Combined"])
 def test_mark_styles_draw_and_hints_use_the_grid(native_controller: Any, style: str) -> None:
     """Styled cells render at small sizes, and a hinted cell returns to fixed positions."""
