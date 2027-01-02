@@ -68,6 +68,21 @@ def test_combined_dims_only_the_type_not_being_entered(game: Game, corner_entry:
             assert not game.dims_marks(corner_entry)
 
 
+@pytest.mark.parametrize("fill", ["Corner", "Center"])
+def test_combined_enters_the_fill_type_until_one_is_picked(game: Game, fill: str) -> None:
+    """A new game follows the setting, across saving, and a pick overrides it from then on."""
+    game.mark_style = "Combined"
+    game.combined_fill = fill
+    assert game.enters_corners == (fill == "Corner")
+    assert game.dims_marks(fill == "Center") and not game.dims_marks(fill == "Corner")
+    restored: Game = game_from_data(game_data(game), game.puzzle)
+    assert restored.corner_entry is None
+    for picked in (True, False):
+        game.corner_entry = picked
+        assert game.enters_corners == picked
+        assert game_from_data(game_data(game), game.puzzle).corner_entry is picked
+
+
 def test_spots_know_their_type() -> None:
     """Every corner spot is labeled as one, in both corner layouts, and no center spot is."""
     for count in range(1, 10):

@@ -83,10 +83,12 @@ when you switch back; entering an answer still removes its digit from hidden mar
 
 In Combined, the entry modes are **Answers**, **Corner**, **Center**, and **Color**. **M** switches
 between Corner and Center, including for dragging in Answers mode, and **N** switches between
-Answers and the type used last. The type that mark entry would not change is dimmed in every mode,
-so in Answers mode the brighter marks are the type that dragging adds. Color mode keeps the dimming
-from the mode you left. The right-click menu lists Corner and Center separately, and **Erase**
-clears both. While a hint marks digits in a cell, that cell temporarily uses the fixed grid.
+Answers and the type used last. A new game starts with the type chosen by **Fill in Combined** in
+Settings until you pick Corner or Center. The type that mark entry would not change is dimmed in
+every mode, so in Answers mode the brighter marks are the type that dragging adds. Color mode keeps
+the dimming from the mode you left. The right-click menu lists Corner and Center separately, and
+**Erase** clears both. While a hint marks digits in a cell, that cell temporarily uses the fixed
+grid.
 
 #### Clearing around a pair or triple
 

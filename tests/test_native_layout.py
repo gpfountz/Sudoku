@@ -3737,6 +3737,13 @@ def test_mark_settings_update_the_board(native_controller: Any) -> None:
         controller.preferenceChanged_(fill)
         controller.fill_(None)
         assert controller.game.corners[1] and not controller.game.notes[1]
+        # Until Corner or Center is picked, entry follows the setting, and M leaves that type.
+        assert controller.game.enters_corners and not controller.game.note_mode
+        assert "corner marks" in str(controller.controls["footer"].stringValue())
+        controller.toggleCorner_(None)
+        assert controller.game.corner_entry is False and not controller.game.enters_corners
+        controller.refresh()
+        assert not controller.game.enters_corners
     finally:
         controller.settings_window.close()
 

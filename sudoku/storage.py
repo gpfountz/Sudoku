@@ -160,7 +160,7 @@ def game_from_data(data: dict[str, Any], puzzle: Puzzle) -> Game:
     if not 0 <= game.selected < 81 or not 1 <= game.active_digit <= 9:
         raise ValueError("Invalid selection")
     game.note_mode = bool(data["note_mode"])
-    game.corner_entry = bool(data.get("corner_entry", False))
+    game.corner_entry = None if data.get("corner_entry") is None else bool(data["corner_entry"])
     game.color_mode = bool(data.get("color_mode", False))
     game.active_color = data.get("active_color", 1)
     if type(game.active_color) is not int or not 1 <= game.active_color <= 9:

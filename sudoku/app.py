@@ -592,6 +592,7 @@ class AppController(NSObject):
         """Reflect current state in native controls without modifying the game."""
         game: Game = self.game
         game.mark_style = self.preferences.mark_style
+        game.combined_fill = self.preferences.combined_fill
         filled: int = sum(bool(value) for value in game.values)
         editable_level: bool = self.can_change_import_level()
         level_picker: Any = self.controls["import_level"]
@@ -1019,7 +1020,7 @@ class AppController(NSObject):
             return
         self.clear_all_game = None
         self.board.finish_gesture()
-        self.game.corner_entry = not self.game.corner_entry
+        self.game.corner_entry = not self.game.enters_corners
         self.save()
         self.refresh()
 
@@ -1937,7 +1938,7 @@ class AppController(NSObject):
         if key == "daily_enabled":
             self.set_daily_enabled(bool(value))
             return
-        if key == "mark_style":
+        if key in ("mark_style", "combined_fill"):
             self.board.finish_gesture()
         setattr(self.preferences, key, value)
         if key == "mark_style":

@@ -134,9 +134,11 @@ class Game:
     colors: list[int] = field(default_factory=lambda: [0] * 81)
     corners: list[set[int]] = field(default_factory=lambda: [set() for _ in range(81)])
     corner_slots: Slots = STARTING_SLOTS
-    # The controller copies this from the preferences; it is not part of a saved game.
+    # The controller copies these from the preferences; they are not part of a saved game.
     mark_style: str = "Fixed Grid"
-    corner_entry: bool = False
+    combined_fill: str = "Center"
+    # Whether Corner or Center was picked last in Combined, or None before the first pick.
+    corner_entry: bool | None = None
     undo_stack: list[Snapshot] = field(default_factory=list)
     redo_stack: list[Snapshot] = field(default_factory=list)
     elapsed: float = 0.0
@@ -221,15 +223,22 @@ class Game:
 
     @property
     def enters_corners(self) -> bool:
-        """Report whether mark entry currently edits corner marks."""
-        return self.mark_style == "Corner" or (self.mark_style == "Combined" and self.corner_entry)
+        """Report whether mark entry edits corner marks.
+
+        Combined follows the Fill in Combined setting until Corner or Center is picked.
+        """
+        if self.mark_style != "Combined":
+            return self.mark_style == "Corner"
+        if self.corner_entry is None:
+            return self.combined_fill == "Corner"
+        return self.corner_entry
 
     def dims_marks(self, corner: bool) -> bool:
         """Report whether Combined dims a mark type because entry would edit the other one.
 
         Every entry mode dims, since dragging in Answers mode also paints the chosen type.
         """
-        return self.mark_style == "Combined" and corner != self.corner_entry
+        return self.mark_style == "Combined" and corner != self.enters_corners
 
     def entry_marks(self, corner: bool | None = None) -> list[set[int]]:
         """Return the marks that entry edits, or the explicitly chosen type."""
